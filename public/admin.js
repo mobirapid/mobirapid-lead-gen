@@ -40,9 +40,26 @@
     if (!fileInput.files || !fileInput.files[0]) { alert('Choose a file first.'); return null; }
     return uploadOneFile(fileInput.files[0]);
   }
+  // Downscale oversized images in the browser before uploading (max 1920px wide) —
+  // keeps the site fast without needing any image tooling on the server.
+  async function shrinkImage(file) {
+    try {
+      if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) return file;
+      const bmp = await createImageBitmap(file);
+      const MAX = 1920;
+      if (bmp.width <= MAX) return file;
+      const c = document.createElement('canvas');
+      c.width = MAX; c.height = Math.round(bmp.height * (MAX / bmp.width));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      const blob = await new Promise((res) => c.toBlob(res, type, 0.85));
+      if (blob && blob.size < file.size) return new File([blob], file.name, { type });
+      return file;
+    } catch { return file; }
+  }
   async function uploadOneFile(file) {
     const fd = new FormData();
-    fd.append('image', file);
+    fd.append('image', await shrinkImage(file));
     const r = await api('/api/admin/upload', { method: 'POST', body: fd });
     const data = await r.json();
     if (!data.ok) { alert(data.error || 'Upload failed.'); return null; }

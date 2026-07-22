@@ -39,6 +39,55 @@ app.use((req, res, next) => {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+
+// ---- Gzip compression (built-in zlib — no extra dependency) ----
+// 1) Generated responses (HTML pages, JSON APIs): wrap res.send.
+const zlib = require('zlib');
+app.use((req, res, next) => {
+  if (!/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) return next();
+  const orig = res.send.bind(res);
+  res.send = (body) => {
+    try {
+      if ((typeof body === 'string' || Buffer.isBuffer(body)) && !res.getHeader('Content-Encoding') && Buffer.byteLength(body) > 1024) {
+        const type = String(res.getHeader('Content-Type') || '');
+        if (typeof body === 'string' && !type) res.type('html');
+        if (!type || /text|json|javascript|svg|xml/i.test(type) || typeof body === 'string') {
+          const gz = zlib.gzipSync(body, { level: 6 });
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.removeHeader('Content-Length');
+          return orig(gz);
+        }
+      }
+    } catch { /* fall through to uncompressed */ }
+    return orig(body);
+  };
+  next();
+});
+// 2) Static CSS/JS/SVG: serve from an in-memory gzip cache (keyed by mtime).
+const gzCache = new Map();
+app.use((req, res, next) => {
+  if (req.method !== 'GET' || !/\.(?:css|js|svg)$/i.test(req.path)) return next();
+  if (!/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) return next();
+  const pub = path.join(__dirname, 'public');
+  const fp = path.join(pub, path.normalize(req.path).replace(/^[\\/]+/, ''));
+  if (!fp.startsWith(pub)) return next();
+  try {
+    const st = fs.statSync(fp);
+    const key = req.path + '|' + st.mtimeMs;
+    let buf = gzCache.get(key);
+    if (!buf) {
+      buf = zlib.gzipSync(fs.readFileSync(fp), { level: 9 });
+      if (gzCache.size > 200) gzCache.clear();
+      gzCache.set(key, buf);
+    }
+    res.type(path.extname(fp));
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return res.end(buf);
+  } catch { return next(); }
+});
 // Long-lived caching for static assets. Uploaded images have unique filenames and
 // CSS/JS are cache-busted with ?v=ASSET_VER, so everything is safe to cache for a year.
 app.use(express.static(path.join(__dirname, 'public'), {
@@ -1285,7 +1334,7 @@ app.get('/c/:slug', (req, res) => {
     const so = isSoldOut(m);
     const bd = m.badge ? `<span class="model-badge ${so ? 'soldout' : /hot/i.test(m.badge) ? 'hot' : 'avail'}">${esc(m.badge)}</span>` : '';
     return `<article class="model-card${so ? ' oos' : ''}">
-      <div class="model-media">${m.image ? `<img src="${esc(m.image)}" alt="${esc(m.name)}">` : '<div class="model-ph"></div>'}${bd}</div>
+      <div class="model-media">${m.image ? `<img src="${esc(m.image)}" alt="${esc(m.name)}" loading="lazy" decoding="async">` : '<div class="model-ph"></div>'}${bd}</div>
       <div class="model-body">
         <h3>${esc(m.name)}</h3>
         ${sub ? `<p class="model-specs">${esc(sub)}</p>` : ''}
