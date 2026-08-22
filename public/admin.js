@@ -21,6 +21,7 @@
       document.querySelectorAll('.panel').forEach((x) => x.classList.remove('active'));
       t.classList.add('active');
       $('panel-' + t.dataset.tab).classList.add('active');
+      if (t.dataset.tab === 'combined') loadCombined(); // always fresh when opened
       if (sideEl) sideEl.classList.remove('open'); // collapse the menu on mobile after choosing
       syncToggleLabel();
       window.scrollTo({ top: 0 });
@@ -1396,6 +1397,55 @@
     syncToggleLabel();
   }
 
+  // ---------- Combined Leads + Orders (one row per unique phone) ----------
+  let cbRows = [];
+  const cbDigits = (p) => String(p || '').replace(/\D/g, '').slice(-10);
+  async function loadCombined() {
+    let leads = [], orders = [];
+    try { const r = await api('/api/admin/leads'); const d = await r.json(); leads = d.leads || []; } catch { /* role may lack leads */ }
+    try { const r = await api('/api/admin/orders'); const d = await r.json(); orders = d.orders || []; } catch { /* role may lack orders */ }
+    const map = new Map();
+    const rowOf = (phone, name) => {
+      const k = cbDigits(phone) || 'unknown-' + map.size;
+      if (!map.has(k)) map.set(k, { phone: phone || '', name: name || '', leads: [], orders: [], last: '' });
+      const r = map.get(k);
+      if (!r.name && name) r.name = name;
+      return r;
+    };
+    leads.forEach((l) => { const r = rowOf(l.phone, l.name); r.leads.push(l); if ((l.created_at || '') > r.last) r.last = l.created_at || ''; });
+    orders.forEach((o) => { const r = rowOf(o.phone, o.name); r.orders.push(o); if ((o.created_at || '') > r.last) r.last = o.created_at || ''; });
+    cbRows = [...map.values()].sort((a, b) => (b.last || '').localeCompare(a.last || ''));
+    renderCombined();
+  }
+  function renderCombined() {
+    const list = $('cbList'); if (!list) return;
+    const q = ($('cbSearch') ? $('cbSearch').value : '').trim().toLowerCase();
+    const hay = (r) => [r.name, r.phone, ...r.orders.map((o) => o.order_no + ' ' + (o.status || '')), ...r.leads.map((l) => (l.requirement || '') + ' ' + (l.interested_model || '') + ' ' + (l.status || ''))].join(' ').toLowerCase();
+    const rows = cbRows.filter((r) => !q || hay(r).includes(q));
+    const set = (id, v) => { if ($(id)) $(id).textContent = v; };
+    set('cbTotal', cbRows.length);
+    set('cbBoth', cbRows.filter((r) => r.leads.length && r.orders.length).length);
+    set('cbLeadsOnly', cbRows.filter((r) => r.leads.length && !r.orders.length).length);
+    set('cbOrdersOnly', cbRows.filter((r) => !r.leads.length && r.orders.length).length);
+    $('cbEmpty').hidden = rows.length > 0;
+    const inr = (n) => '₹' + Math.round(n || 0).toLocaleString('en-IN');
+    list.innerHTML = rows.map((r) => `
+      <details class="cb-row">
+        <summary>
+          <b>${esc(r.name || '—')}</b>
+          <span>${esc(r.phone || '')}</span>
+          ${r.leads.length ? `<span class="cb-tag">${r.leads.length} lead${r.leads.length > 1 ? 's' : ''}</span>` : ''}
+          ${r.orders.length ? `<span class="cb-tag ord">${r.orders.length} order${r.orders.length > 1 ? 's' : ''}</span>` : ''}
+          <small>${(r.last || '').slice(0, 10)}</small>
+        </summary>
+        <div class="cb-detail">
+          ${r.leads.map((l) => `<div class="cb-item">📋 <b>${esc(l.status || 'New')}</b> — ${esc(l.requirement || l.interested_model || 'Enquiry')}${l.remark ? ` · <i>${esc(l.remark)}</i>` : ''}<small>${(l.created_at || '').slice(0, 10)}</small></div>`).join('')}
+          ${r.orders.map((o) => `<div class="cb-item">🛒 <b>${esc(o.order_no || '')}</b> — ${inr(o.total)} · ${esc(o.status || '')} · payment: ${esc(o.payment_status || '')}${o.remark ? ` · <i>${esc(o.remark)}</i>` : ''}<small>${(o.created_at || '').slice(0, 10)}</small></div>`).join('')}
+        </div>
+      </details>`).join('');
+  }
+  on('cbSearch', 'input', renderCombined);
+
   // ---------- Init (role-aware; staff users can hold multiple roles) ----------
   async function init() {
     let role = 'admin';
@@ -1405,10 +1455,12 @@
     if (role !== 'admin') {
       const roles = String(role).split(',').map((s) => s.trim()).filter(Boolean);
       const tabs = [];
+      if (roles.includes('leads') && roles.includes('orders')) tabs.push('combined'); // one deduped view first
       if (roles.includes('leads')) tabs.push('leads');
       if (roles.includes('catalog')) tabs.push('models');
       if (roles.includes('orders')) tabs.push('orders');
       showOnlyTabs(tabs.length ? tabs : ['leads']);
+      if (tabs[0] === 'combined') loadCombined();
       if (roles.includes('leads')) {
         // Lead access: status editable; no edit/delete/bulk.
         ['selectAll', 'bulkDeleteBtn', 'statusConfigCard'].forEach((id) => { const el = $(id); if (el) el.style.display = 'none'; });

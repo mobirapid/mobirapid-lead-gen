@@ -76,6 +76,18 @@
     .dlg-body { padding: 18px 22px; max-height: 70vh; overflow: auto; }
     .dlg-foot { padding: 14px 22px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 10px; }
     @media (max-width: 720px){ .grid2 { grid-template-columns: 1fr; } }
+    /* ---- Combined leads+orders rows ---- */
+    .cb-row { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; background: #fff; }
+    .cb-row summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; cursor: pointer; list-style: none; }
+    .cb-row summary::-webkit-details-marker { display: none; }
+    .cb-row summary b { min-width: 120px; }
+    .cb-row summary small { margin-left: auto; color: var(--muted); }
+    .cb-tag { font-size: .75rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; }
+    .cb-tag.ord { background: #dcfce7; color: #166534; }
+    .cb-detail { border-top: 1px solid var(--line); padding: 10px 14px; }
+    .cb-item { padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: .92rem; }
+    .cb-item:last-child { border-bottom: none; }
+    .cb-item small { color: var(--muted); margin-left: 6px; }
     /* ---- Sidebar layout ---- */
     .admin-layout { display: flex; gap: 24px; align-items: flex-start; margin-top: 22px; }
     .admin-side { flex: 0 0 225px; position: sticky; top: 14px; }
@@ -115,6 +127,7 @@
         <span class="side-group">Sales</span>
         <button class="tab active" data-tab="leads">📋 Leads</button>
         <button class="tab" data-tab="orders">🛒 Orders</button>
+        <button class="tab" data-tab="combined">📇 Leads + Orders</button>
         <button class="tab" data-tab="partners">🤝 Partners</button>
         <span class="side-group">Catalog</span>
         <button class="tab" data-tab="models">💻 Products</button>
@@ -169,6 +182,23 @@
           <button class="btn small" id="saveLeadStatuses" type="button">Save statuses</button>
           <span class="saved-msg" id="leadStatusesSaved" hidden>Saved ✓</span>
         </div>
+      </div>
+    </section>
+
+    <!-- ============== COMBINED LEADS + ORDERS (unique by phone) ============== -->
+    <section class="panel" id="panel-combined">
+      <div class="stats">
+        <div class="stat"><b id="cbTotal">—</b><span>Unique customers</span></div>
+        <div class="stat"><b id="cbBoth">—</b><span>Lead + order</span></div>
+        <div class="stat"><b id="cbLeadsOnly">—</b><span>Leads only</span></div>
+        <div class="stat"><b id="cbOrdersOnly">—</b><span>Orders only</span></div>
+      </div>
+      <div class="card">
+        <h3>Leads &amp; Orders — one row per customer</h3>
+        <p class="muted">Merged by phone number, so the same person never repeats even if they enquired and ordered. Click a row to see every enquiry and order from that number. Editing still happens in the Leads / Orders sections.</p>
+        <div class="upload-row" style="margin-bottom:10px;"><input type="text" id="cbSearch" placeholder="Search name / phone / order no / requirement…" style="flex:1;" /></div>
+        <div id="cbList"></div>
+        <div class="empty" id="cbEmpty" hidden>Nothing yet.</div>
       </div>
     </section>
 
