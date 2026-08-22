@@ -1913,6 +1913,19 @@ app.use('/api/admin', (req, res, next) => {
 
 // Admin UI lives at /manage (not /admin) to avoid clashing with a /admin path
 // that some hosts/other apps occupy. The /api/admin/* API paths are unaffected.
+// Deploy sanity check (no secrets): confirms which admin build the running app serves.
+app.get('/manage/version', (req, res) => {
+  let html = '';
+  try { html = fs.readFileSync(path.join(__dirname, 'views', 'admin.html'), 'utf8'); } catch { /* ignore */ }
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    build: ASSET_VER,
+    sidebar: html.includes('admin-side'),
+    ordersRoleCheckbox: html.includes('u-role-orders'),
+    startedAt: SERVER_STARTED,
+  });
+});
+const SERVER_STARTED = new Date().toISOString();
 app.get(['/manage/login', '/admin/login'], (req, res) => res.sendFile(path.join(__dirname, 'views', 'login.html')));
 app.post(['/manage/login', '/admin/login'], (req, res) => {
   const { username, password } = req.body;
