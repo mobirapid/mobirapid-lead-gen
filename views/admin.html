@@ -174,7 +174,7 @@
 
     <!-- ===================== ORDERS ===================== -->
     <section class="panel" id="panel-orders">
-      <div class="card">
+      <div class="card" id="shopSettingsCard">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div><h3>Online shop</h3><p class="muted">Turn on the cart + checkout (mobile-OTP login, Buy now, Add to cart). Off = the site stays a lead-gen page.</p></div>
           <div><label class="fld">Shop enabled?</label>
@@ -206,7 +206,7 @@
         </table>
         <div class="empty" id="odEmpty" hidden>No orders yet.</div>
       </div>
-      <div class="card" style="margin-top:16px;">
+      <div class="card" id="orderStatusesCard" style="margin-top:16px;">
         <h3>Order statuses</h3>
         <p class="muted">Comma separated — the choices in every order's Status dropdown.</p>
         <div class="upload-row">
@@ -987,13 +987,14 @@
     <section class="panel" id="panel-users">
       <div class="card">
         <h3>Add a staff user</h3>
-        <p class="muted">Create limited-access logins. Tick one or both roles: <b>Leads</b> sees the Leads section (view + status). <b>Products</b> can add/edit/upload/delete products — in one category or all.</p>
+        <p class="muted">Create limited-access logins. Tick any combination: <b>Leads</b> sees the Leads section (view + status). <b>Products</b> can add/edit/upload/delete products — in one category or all. <b>Orders</b> sees the Orders section (view, update status &amp; payment, add remarks, export) but can't delete orders or change shop settings.</p>
         <div class="grid2">
           <div><label class="fld">Username</label><input type="text" id="u-username" autocomplete="off" placeholder="e.g. sales1 or mobiles@…" /></div>
           <div><label class="fld">Password</label><input type="password" id="u-password" autocomplete="new-password" placeholder="min 6 characters" /></div>
-          <div><label class="fld">Access (pick one or both)</label>
+          <div><label class="fld">Access (pick one or more)</label>
             <label style="display:block;margin-top:6px;"><input type="checkbox" id="u-role-leads" checked /> Leads — view leads &amp; update status</label>
             <label style="display:block;margin-top:4px;"><input type="checkbox" id="u-role-catalog" /> Products — add/edit/upload products</label>
+            <label style="display:block;margin-top:4px;"><input type="checkbox" id="u-role-orders" /> Orders — view orders, update status &amp; payment</label>
           </div>
           <div id="u-scopeWrap" style="display:none;"><label class="fld">Product category</label><select id="u-scope"></select></div>
         </div>
@@ -1021,9 +1022,10 @@
         <input type="text" id="eu-username" autocomplete="off" />
         <label class="fld" style="margin-top:12px;">New password (leave blank to keep the current one)</label>
         <input type="password" id="eu-password" autocomplete="new-password" placeholder="min 6 characters" />
-        <label class="fld" style="margin-top:12px;">Access (pick one or both)</label>
+        <label class="fld" style="margin-top:12px;">Access (pick one or more)</label>
         <label style="display:block;margin-top:6px;"><input type="checkbox" id="eu-role-leads" /> Leads — view leads &amp; update status</label>
         <label style="display:block;margin-top:4px;"><input type="checkbox" id="eu-role-catalog" /> Products — add/edit/upload products</label>
+        <label style="display:block;margin-top:4px;"><input type="checkbox" id="eu-role-orders" /> Orders — view orders, update status &amp; payment</label>
         <div id="eu-scopeWrap" style="margin-top:12px;display:none;"><label class="fld">Product category</label><select id="eu-scope"></select></div>
         <p class="muted" style="margin-top:10px;">Changes apply the next time this person logs in (existing sessions last up to 8 hours).</p>
       </div>

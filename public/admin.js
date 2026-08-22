@@ -1121,6 +1121,7 @@
     const roles = userRoles(u), bits = [];
     if (roles.includes('leads')) bits.push('Leads');
     if (roles.includes('catalog')) bits.push('Products (' + (u.scope ? (catName(u.scope) || u.scope) : 'all categories') + ')');
+    if (roles.includes('orders')) bits.push('Orders');
     return bits.join(' + ') || 'no access';
   }
   async function loadUsers() {
@@ -1151,6 +1152,7 @@
     const roles = [];
     if ($(prefix + '-role-leads') && $(prefix + '-role-leads').checked) roles.push('leads');
     if ($(prefix + '-role-catalog') && $(prefix + '-role-catalog').checked) roles.push('catalog');
+    if ($(prefix + '-role-orders') && $(prefix + '-role-orders').checked) roles.push('orders');
     return roles;
   }
   on('addUserBtn', 'click', async () => {
@@ -1176,6 +1178,7 @@
     $('eu-password').value = '';
     $('eu-role-leads').checked = roles.includes('leads');
     $('eu-role-catalog').checked = roles.includes('catalog');
+    if ($('eu-role-orders')) $('eu-role-orders').checked = roles.includes('orders');
     $('eu-scope').value = u.scope || '';
     $('eu-scopeWrap').style.display = roles.includes('catalog') ? '' : 'none';
     userDlg.showModal();
@@ -1404,6 +1407,7 @@
       const tabs = [];
       if (roles.includes('leads')) tabs.push('leads');
       if (roles.includes('catalog')) tabs.push('models');
+      if (roles.includes('orders')) tabs.push('orders');
       showOnlyTabs(tabs.length ? tabs : ['leads']);
       if (roles.includes('leads')) {
         // Lead access: status editable; no edit/delete/bulk.
@@ -1416,6 +1420,12 @@
         await loadCategories();
         await loadConditionGrades();
         loadModels();
+      }
+      if (roles.includes('orders')) {
+        // Orders access: view + status/payment/remark. No delete (canEditLeads() is false),
+        // and the shop / order-status settings cards are admin-only.
+        ['shopSettingsCard', 'orderStatusesCard'].forEach((id) => { const el = $(id); if (el) el.style.display = 'none'; });
+        loadOrders();
       }
       return;
     }
