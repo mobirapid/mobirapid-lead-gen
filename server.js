@@ -1842,7 +1842,7 @@ app.post('/api/lead', submitLimiter, async (req, res) => {
 });
 
 // ===========================================================================
-// ADMIN AUTH  (roles: "admin" = full access, "leads" = leads only)
+// ADMIN AUTH  (roles: "admin" = full access; staff roles: "leads", "catalog", "orders")
 // ===========================================================================
 function signToken(user, role, scope) {
   const payload = Buffer.from(JSON.stringify({ user, role, scope: scope || null, t: Date.now() })).toString('base64url');
@@ -1901,8 +1901,13 @@ app.use('/api/admin', (req, res, next) => {
   const leadsOk = req.path === '/me' || req.path.startsWith('/leads');
   // Category uploader ('catalog') may manage products + upload images + read categories.
   const catalogOk = req.path === '/me' || req.path.startsWith('/models') || req.path === '/upload' || req.path === '/categories';
+  // Orders staff ('orders') may read orders + export them, and update status / payment / remark.
+  // Deleting an order and the shop/order-status settings stay admin-only.
+  const ordersOk = req.path === '/me' || req.path === '/orders' || req.path === '/orders.csv'
+    || (req.method === 'POST' && /^\/orders\/\d+\/(status|payment|remark)$/.test(req.path));
   if (roles.includes('leads') && leadsOk) return next();
   if (roles.includes('catalog') && catalogOk) return next();
+  if (roles.includes('orders') && ordersOk) return next();
   return res.status(403).json({ ok: false, error: 'You do not have access to this section.' });
 });
 
@@ -1929,7 +1934,12 @@ app.post(['/manage/logout', '/admin/logout'], (req, res) => { res.clearCookie('a
 app.get(['/manage', '/admin'], requireAdmin, (req, res) => {
   const html = fs.readFileSync(path.join(__dirname, 'views', 'admin.html'), 'utf8')
     .replace('href="/styles.css"', `href="${ver('/styles.css')}"`)
-    .replace('src="/admin.js"', `src="${ver('/admin.js')}"`);
+    .replace('src="/admin.js"', `src="${ver('/admin.js')}"`)
+    .replace('</body>', `<!-- build ${ASSET_VER} --></body>`);
+  // Never cache the admin shell — not in the browser and not in LiteSpeed's page cache.
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.set('X-LiteSpeed-Cache-Control', 'no-cache');
+  res.set('X-Admin-Build', ASSET_VER);
   res.type('html').send(html);
 });
 
@@ -1945,10 +1955,10 @@ app.get('/api/admin/users', (req, res) => {
   res.json({ ok: true, users: db.prepare('SELECT id, username, role, scope, created_at FROM users ORDER BY id DESC').all() });
 });
 // Parse the requested access: roles may be an array (multi-role) or a legacy single `role` string.
-// Returns { role: 'leads,catalog', scope } or { error }. Blank catalog scope = all categories.
+// Returns { role: 'leads,catalog,orders', scope } or { error }. Blank catalog scope = all categories.
 function parseUserRoles(b) {
   let roles = Array.isArray(b.roles) ? b.roles : [b.role];
-  roles = [...new Set(roles.map((r) => String(r || '').trim()).filter((r) => r === 'leads' || r === 'catalog'))];
+  roles = [...new Set(roles.map((r) => String(r || '').trim()).filter((r) => r === 'leads' || r === 'catalog' || r === 'orders'))];
   if (!roles.length) return { error: 'Pick at least one access type.' };
   let scope = null;
   if (roles.includes('catalog')) {
