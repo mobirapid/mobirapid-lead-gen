@@ -970,7 +970,7 @@
       best_time,
       call_type: (document.querySelector('input[name="call_type"]:checked') || {}).value || '',
       interested_model: ($('interested_model') || {}).value || '',
-      message: $('message').value.trim(),
+      message: [($('help_topic') || {}).value ? 'Help with: ' + $('help_topic').value : '', $('message').value.trim()].filter(Boolean).join(' — '),
       event_id: eventId,
       fbp: getCookie('_fbp'),
       fbc: getCookie('_fbc'),
