@@ -1886,12 +1886,103 @@ function requireFullRole(req, res, next) {
   next();
 }
 
+// ---------------------------------------------------------------------------
+// Two-step login (authenticator app / TOTP). Opt-in per account: each user turns
+// it on for their own login from the admin header. No extra dependencies.
+// Emergency bypass if someone is locked out: set ADMIN_MFA_DISABLED=1 in .env and restart.
+// ---------------------------------------------------------------------------
+db.exec(`
+  CREATE TABLE IF NOT EXISTS admin_mfa (
+    username   TEXT PRIMARY KEY,
+    secret     TEXT NOT NULL,
+    enabled    INTEGER NOT NULL DEFAULT 0,
+    recovery   TEXT NOT NULL DEFAULT '[]',
+    last_step  INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+const MFA_OFF = String(process.env.ADMIN_MFA_DISABLED || '') === '1';
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32encode(buf) {
+  let bits = '', out = '';
+  for (const b of buf) bits += b.toString(2).padStart(8, '0');
+  for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)];
+  return out;
+}
+function b32decode(str) {
+  let bits = '';
+  for (const ch of String(str).toUpperCase().replace(/[^A-Z2-7]/g, '')) bits += B32.indexOf(ch).toString(2).padStart(5, '0');
+  const bytes = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  return Buffer.from(bytes);
+}
+function totpAt(secret, step) {
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', b32decode(secret)).update(msg).digest();
+  const o = h[h.length - 1] & 0x0f;
+  const n = (((h[o] & 0x7f) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1000000;
+  return String(n).padStart(6, '0');
+}
+// Returns the matching 30-second time step (current, previous or next), or 0.
+function totpMatchStep(secret, code) {
+  const c = String(code || '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(c)) return 0;
+  const now = Math.floor(Date.now() / 30000);
+  for (const d of [0, -1, 1]) {
+    if (crypto.timingSafeEqual(Buffer.from(totpAt(secret, now + d)), Buffer.from(c))) return now + d;
+  }
+  return 0;
+}
+const mfaKey = (u) => String(u || '').trim();
+function mfaRow(username) { return db.prepare('SELECT * FROM admin_mfa WHERE username = ?').get(mfaKey(username)); }
+function mfaEnabledFor(username) { if (MFA_OFF) return false; const r = mfaRow(username); return !!(r && r.enabled); }
+// Accepts a 6-digit app code (each code works once) or a one-time recovery code.
+function mfaCheck(username, code) {
+  const r = mfaRow(username);
+  if (!r) return false;
+  const step = totpMatchStep(r.secret, code);
+  if (step) {
+    if (step <= r.last_step) return false;
+    db.prepare('UPDATE admin_mfa SET last_step = ? WHERE username = ?').run(step, r.username);
+    return true;
+  }
+  const rc = String(code || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (rc.length < 10) return false;
+  const hash = crypto.createHash('sha256').update(rc).digest('hex');
+  let list = [];
+  try { list = JSON.parse(r.recovery || '[]'); } catch { list = []; }
+  const i = list.indexOf(hash);
+  if (i < 0) return false;
+  list.splice(i, 1);
+  db.prepare('UPDATE admin_mfa SET recovery = ? WHERE username = ?').run(JSON.stringify(list), r.username);
+  return true;
+}
+// Short-lived "password OK, code still needed" ticket. Signed with a different key
+// than admin_session, so it can never be used as a logged-in session.
+function signPending(user, role, scope) {
+  const payload = Buffer.from(JSON.stringify({ user, role, scope: scope || null, t: Date.now() })).toString('base64url');
+  return payload + '.' + crypto.createHmac('sha256', SESSION_SECRET + '|mfa-pending').update(payload).digest('base64url');
+}
+function verifyPending(token) {
+  if (!token || !token.includes('.')) return null;
+  const [payload, sig] = token.split('.');
+  if (sig !== crypto.createHmac('sha256', SESSION_SECRET + '|mfa-pending').update(payload).digest('base64url')) return null;
+  try {
+    const d = JSON.parse(Buffer.from(payload, 'base64url').toString());
+    return Date.now() - d.t < 5 * 60 * 1000 ? d : null;
+  } catch { return null; }
+}
+const mfaLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false });
+
+
 // Gate for all /api/admin/* routes: any logged-in user may use the leads (and /me)
 // endpoints; everything else requires the full "admin" role.
 app.use('/api/admin', (req, res, next) => {
   const data = authOf(req);
   if (!data) return res.status(401).json({ ok: false, error: 'Not authenticated.' });
   req.authUser = data;
+  if (req.path === '/mfa' || req.path.startsWith('/mfa/')) return next(); // own two-step login settings
   // Tokens issued before roles existed have no role — treat them as full admin
   // (only the .env admin could have logged in back then).
   const role = data.role || 'admin';
@@ -1937,12 +2028,32 @@ app.post(['/manage/login', '/admin/login'], (req, res) => {
     if (u && verifyPassword(password, u.pass_hash)) { role = u.role || 'leads'; scope = u.scope || null; }
   }
   if (role) {
+    if (mfaEnabledFor(username)) {
+      // Password is right, but this account has two-step login on: ask for the app code first.
+      res.cookie('admin_mfa_pending', signPending(username, role, scope), { httpOnly: true, sameSite: 'lax', maxAge: 5 * 60 * 1000 });
+      return res.redirect('/manage/login/verify');
+    }
     res.cookie('admin_session', signToken(username, role, scope), { httpOnly: true, sameSite: 'lax', maxAge: 8 * 60 * 60 * 1000 });
     return res.redirect('/manage');
   }
   res.redirect('/manage/login?error=1');
 });
-app.post(['/manage/logout', '/admin/logout'], (req, res) => { res.clearCookie('admin_session'); res.redirect('/manage/login'); });
+app.get(['/manage/login/verify', '/admin/login/verify'], (req, res) => {
+  if (!verifyPending(req.cookies.admin_mfa_pending)) return res.redirect('/manage/login');
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'views', 'login-verify.html'));
+});
+app.post(['/manage/login/verify', '/admin/login/verify'], mfaLimiter, (req, res) => {
+  const p = verifyPending(req.cookies.admin_mfa_pending);
+  if (!p) return res.redirect('/manage/login');
+  if (!mfaEnabledFor(p.user) || mfaCheck(p.user, req.body.code)) {
+    res.clearCookie('admin_mfa_pending');
+    res.cookie('admin_session', signToken(p.user, p.role, p.scope), { httpOnly: true, sameSite: 'lax', maxAge: 8 * 60 * 60 * 1000 });
+    return res.redirect('/manage');
+  }
+  res.redirect('/manage/login/verify?error=1');
+});
+app.post(['/manage/logout', '/admin/logout'], (req, res) => { res.clearCookie('admin_session'); res.clearCookie('admin_mfa_pending'); res.redirect('/manage/login'); });
 // Serve the admin with cache-busted asset URLs so admins always get the latest admin.js/styles after a deploy.
 app.get(['/manage', '/admin'], requireAdmin, (req, res) => {
   const html = fs.readFileSync(path.join(__dirname, 'views', 'admin.html'), 'utf8')
@@ -1963,9 +2074,54 @@ app.get(['/manage', '/admin'], requireAdmin, (req, res) => {
 // Who am I (used by the admin UI to show/hide tabs by role)
 app.get('/api/admin/me', (req, res) => res.json({ ok: true, user: req.authUser.user, role: req.authUser.role || 'admin', scope: req.authUser.scope || null }));
 
+// Two-step login for the logged-in user's own account (any role).
+app.get('/api/admin/mfa', (req, res) => {
+  const r = mfaRow(req.authUser.user);
+  let left = 0;
+  try { left = r && r.enabled ? JSON.parse(r.recovery || '[]').length : 0; } catch { left = 0; }
+  res.json({ ok: true, user: mfaKey(req.authUser.user), enabled: !!(r && r.enabled), recoveryLeft: left, bypassed: MFA_OFF });
+});
+app.post('/api/admin/mfa/setup', mfaLimiter, (req, res) => {
+  const user = mfaKey(req.authUser.user);
+  const r = mfaRow(user);
+  if (r && r.enabled) return res.status(400).json({ ok: false, error: 'Two-step login is already on for this account.' });
+  const secret = b32encode(crypto.randomBytes(20));
+  db.prepare("INSERT INTO admin_mfa (username, secret, enabled, recovery, last_step, updated_at) VALUES (?, ?, 0, '[]', 0, datetime('now')) ON CONFLICT(username) DO UPDATE SET secret = excluded.secret, enabled = 0, recovery = '[]', last_step = 0, updated_at = excluded.updated_at").run(user, secret);
+  const label = encodeURIComponent('Mobirapid Admin:' + user);
+  res.json({ ok: true, secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent('Mobirapid Admin')}&algorithm=SHA1&digits=6&period=30` });
+});
+app.post('/api/admin/mfa/enable', mfaLimiter, (req, res) => {
+  const user = mfaKey(req.authUser.user);
+  const r = mfaRow(user);
+  if (!r) return res.status(400).json({ ok: false, error: 'Start the setup first.' });
+  if (r.enabled) return res.status(400).json({ ok: false, error: 'Two-step login is already on for this account.' });
+  const step = totpMatchStep(r.secret, req.body.code);
+  if (!step) return res.status(400).json({ ok: false, error: 'That code is not right. Check the app and try the newest code.' });
+  const codes = Array.from({ length: 8 }, () => crypto.randomBytes(5).toString('hex'));
+  const hashes = codes.map((c) => crypto.createHash('sha256').update(c).digest('hex'));
+  db.prepare("UPDATE admin_mfa SET enabled = 1, last_step = ?, recovery = ?, updated_at = datetime('now') WHERE username = ?").run(step, JSON.stringify(hashes), user);
+  res.json({ ok: true, recoveryCodes: codes.map((c) => c.slice(0, 5) + '-' + c.slice(5)) });
+});
+app.post('/api/admin/mfa/disable', mfaLimiter, (req, res) => {
+  const user = mfaKey(req.authUser.user);
+  const r = mfaRow(user);
+  if (!r || !r.enabled) { db.prepare('DELETE FROM admin_mfa WHERE username = ?').run(user); return res.json({ ok: true }); }
+  if (!mfaCheck(user, req.body.code)) return res.status(400).json({ ok: false, error: 'Enter a current code from the app (or a recovery code) to turn it off.' });
+  db.prepare('DELETE FROM admin_mfa WHERE username = ?').run(user);
+  res.json({ ok: true });
+});
+
 // User management (full admin only — enforced by the gate above)
 app.get('/api/admin/users', (req, res) => {
-  res.json({ ok: true, users: db.prepare('SELECT id, username, role, scope, created_at FROM users ORDER BY id DESC').all() });
+  const on = new Set(db.prepare('SELECT username FROM admin_mfa WHERE enabled = 1').all().map((r) => r.username));
+  res.json({ ok: true, users: db.prepare('SELECT id, username, role, scope, created_at FROM users ORDER BY id DESC').all().map((u) => ({ ...u, mfa: on.has(u.username) })) });
+});
+// Main admin can switch a staff member's two-step login off (lost phone); they can set it up again themselves.
+app.post('/api/admin/users/:id/mfa-reset', (req, res) => {
+  const u = db.prepare('SELECT username FROM users WHERE id = ?').get(parseInt(req.params.id, 10));
+  if (!u) return res.status(404).json({ ok: false, error: 'Not found.' });
+  db.prepare('DELETE FROM admin_mfa WHERE username = ?').run(u.username);
+  res.json({ ok: true });
 });
 // Parse the requested access: roles may be an array (multi-role) or a legacy single `role` string.
 // Returns { role: 'leads,catalog,orders', scope } or { error }. Blank catalog scope = all categories.
@@ -1989,6 +2145,7 @@ app.post('/api/admin/users', (req, res) => {
   if (db.prepare('SELECT id FROM users WHERE username = ?').get(username)) return res.status(400).json({ ok: false, error: 'That username already exists.' });
   const parsed = parseUserRoles(req.body);
   if (parsed.error) return res.status(400).json({ ok: false, error: parsed.error });
+  db.prepare('DELETE FROM admin_mfa WHERE username = ?').run(username);
   db.prepare('INSERT INTO users (username, pass_hash, role, scope) VALUES (?, ?, ?, ?)').run(username, hashPassword(password), parsed.role, parsed.scope);
   res.json({ ok: true });
 });
@@ -2006,9 +2163,12 @@ app.put('/api/admin/users/:id', (req, res) => {
   if (password && password.length < 6) return res.status(400).json({ ok: false, error: 'Password must be at least 6 characters.' });
   if (password) db.prepare('UPDATE users SET username=?, role=?, scope=?, pass_hash=? WHERE id=?').run(username, parsed.role, parsed.scope, hashPassword(password), id);
   else db.prepare('UPDATE users SET username=?, role=?, scope=? WHERE id=?').run(username, parsed.role, parsed.scope, id);
+  if (username !== u.username) { db.prepare('DELETE FROM admin_mfa WHERE username = ?').run(username); db.prepare('UPDATE admin_mfa SET username = ? WHERE username = ?').run(username, u.username); }
   res.json({ ok: true });
 });
 app.delete('/api/admin/users/:id', (req, res) => {
+  const gone = db.prepare('SELECT username FROM users WHERE id = ?').get(parseInt(req.params.id, 10));
+  if (gone) db.prepare('DELETE FROM admin_mfa WHERE username = ?').run(gone.username);
   db.prepare('DELETE FROM users WHERE id = ?').run(parseInt(req.params.id, 10));
   res.json({ ok: true });
 });
