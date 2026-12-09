@@ -1133,7 +1133,8 @@
       ? usersCache.map((u) => `
         <div class="model-row">
           <div class="info"><b>${esc(u.username)} ${userRoles(u).map((x) => `<span class="cat-tag">${esc(x === 'catalog' ? 'products' : x)}</span>`).join(' ')}</b><small>${esc(accessLabel(u))} · added ${(u.created_at || '').slice(0, 10)}</small></div>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            ${u.mfa ? `<span class="cat-tag">2-step on</span><button class="btn small" data-umfa="${u.id}" title="Use if they lost their phone">Reset 2-step</button>` : ''}
             <button class="btn small" data-uedit="${u.id}">Edit</button>
             <button class="btn small danger" data-udel="${u.id}">Remove</button>
           </div>
@@ -1141,6 +1142,11 @@
       : '<p class="muted" style="padding:12px 0;">No additional users yet.</p>';
     $('usersList').querySelectorAll('[data-udel]').forEach((b) => b.addEventListener('click', () => delUser(b.dataset.udel)));
     $('usersList').querySelectorAll('[data-uedit]').forEach((b) => b.addEventListener('click', () => openUser(b.dataset.uedit)));
+    $('usersList').querySelectorAll('[data-umfa]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm("Turn off two-step login for this user? They will log in with just their password until they set it up again.")) return;
+      await api('/api/admin/users/' + b.dataset.umfa + '/mfa-reset', { method: 'POST' });
+      loadUsers();
+    }));
   }
   function fillUserScope() {
     const opts = '<option value="">All categories</option>' + cats.map((c) => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join('');
@@ -1445,6 +1451,58 @@
       </details>`).join('');
   }
   on('cbSearch', 'input', renderCombined);
+
+  // ---------- Two-step login (authenticator app) for the logged-in account ----------
+  const mfaDlg = $('mfaDialog');
+  const mfaShow = (id) => ['mfaOff', 'mfaSetup', 'mfaCodes', 'mfaOn'].forEach((x) => { if ($(x)) $(x).hidden = x !== id; });
+  const mfaErr = (t) => { const m = $('mfaMsg'); if (!m) return; m.textContent = t || ''; m.hidden = !t; };
+  const mfaPost = async (path, body) => (await api('/api/admin/mfa' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json();
+  async function mfaRefresh() {
+    mfaErr('');
+    const d = await (await api('/api/admin/mfa')).json();
+    if ($('mfaWho')) $('mfaWho').textContent = d.user ? '· ' + d.user : '';
+    if (d.enabled) {
+      $('mfaLeft').textContent = d.recoveryLeft + ' recovery code' + (d.recoveryLeft === 1 ? '' : 's') + ' left.' + (d.bypassed ? ' (Currently bypassed by the server setting ADMIN_MFA_DISABLED.)' : '');
+      $('mfaOffCode').value = '';
+      mfaShow('mfaOn');
+    } else mfaShow('mfaOff');
+  }
+  function mfaDrawQr(uri) {
+    const box = $('mfaQr');
+    box.innerHTML = '';
+    const draw = () => { try { const q = window.qrcode(0, 'M'); q.addData(uri); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 2 }); } catch (e) { box.innerHTML = ''; } };
+    if (window.qrcode) return draw();
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+    sc.onload = draw; // if it cannot load, the key below still works when typed by hand
+    document.head.appendChild(sc);
+  }
+  if (mfaDlg) {
+    on('mfaOpen', 'click', async () => { try { await mfaRefresh(); mfaDlg.showModal(); } catch (e) { alert('Could not load two-step login settings.'); } });
+    on('mfaClose', 'click', () => mfaDlg.close());
+    on('mfaStart', 'click', async () => {
+      mfaErr('');
+      const d = await mfaPost('/setup');
+      if (!d.ok) return mfaErr(d.error || 'Could not start setup.');
+      $('mfaSecret').textContent = d.secret.replace(/(.{4})/g, '$1 ').trim();
+      $('mfaCode').value = '';
+      mfaDrawQr(d.uri);
+      mfaShow('mfaSetup');
+    });
+    on('mfaEnable', 'click', async () => {
+      mfaErr('');
+      const d = await mfaPost('/enable', { code: $('mfaCode').value });
+      if (!d.ok) return mfaErr(d.error || 'Could not turn it on.');
+      $('mfaCodeList').textContent = (d.recoveryCodes || []).join('\n');
+      mfaShow('mfaCodes');
+    });
+    on('mfaDisable', 'click', async () => {
+      mfaErr('');
+      const d = await mfaPost('/disable', { code: $('mfaOffCode').value });
+      if (!d.ok) return mfaErr(d.error || 'Could not turn it off.');
+      mfaRefresh();
+    });
+  }
 
   // ---------- Init (role-aware; staff users can hold multiple roles) ----------
   async function init() {
