@@ -1548,3 +1548,13 @@ button.pdp-book, button.model-reserve { font: inherit; cursor: pointer; border: 
   .cta-poster { flex: none; width: 100%; max-width: 300px; }
 }
 @media (prefers-reduced-motion: reduce) { .hero-poster { animation: none; } .cta-poster { transition: none; } }
+
+/* Homepage video (YouTube thumbnail -> player on click) */
+.home-video { padding: 0 0 12px; }
+.home-video h2 { text-align: center; margin: 0 0 10px; font-size: 2rem; letter-spacing: -0.025em; }
+.yt-frame { position: relative; display: block; max-width: 860px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; background: #0f172a; box-shadow: var(--shadow-lg); }
+.yt-frame img, .yt-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
+.yt-play { position: absolute; inset: 0; margin: auto; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; box-shadow: 0 10px 28px rgba(37, 99, 235, 0.45); transition: transform .15s ease, background .15s ease; }
+.yt-play svg { width: 34px; height: 34px; margin-left: 3px; }
+.yt-frame:hover .yt-play, .yt-frame:focus-visible .yt-play { transform: scale(1.07); background: var(--brand-dark); }
+@media (max-width: 640px) { .home-video h2 { font-size: 1.55rem; } .yt-play { width: 60px; height: 60px; } .yt-play svg { width: 28px; height: 28px; } }
