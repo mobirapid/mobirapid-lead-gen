@@ -114,6 +114,7 @@
       <div class="brand"><span class="brand-mark">M</span><span class="brand-name">Mobirapid Admin</span></div>
       <div class="admin-actions">
         <a class="btn" href="/" target="_blank">View site ↗</a>
+        <button class="btn" type="button" id="mfaOpen">🔐 Two-step login</button>
         <form method="POST" action="/manage/logout" style="margin:0;"><button class="btn" type="submit">Log out</button></form>
       </div>
     </div>
@@ -1179,6 +1180,43 @@
       <div class="dlg-foot">
         <button class="btn" type="button" id="reviewCancel">Cancel</button>
         <button class="btn primary" type="button" id="reviewSave">Save review</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Two-step login (authenticator app) dialog -->
+  <dialog id="mfaDialog">
+    <form method="dialog">
+      <div class="dlg-head">Two-step login <span class="muted" id="mfaWho" style="font-weight:500;"></span></div>
+      <div class="dlg-body">
+        <div id="mfaOff" hidden>
+          <p style="margin:0 0 12px;">Add a second step to your login: after your password, you type a 6-digit code from an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, Authy…).</p>
+          <button class="btn primary" type="button" id="mfaStart">Set up two-step login</button>
+        </div>
+        <div id="mfaSetup" hidden>
+          <p style="margin:0 0 10px;"><b>1.</b> In your authenticator app, add an account and scan this QR code — or type the key by hand.</p>
+          <div id="mfaQr" style="margin:0 0 10px;"></div>
+          <p style="margin:0 0 14px;font-size:0.9rem;">Key: <code id="mfaSecret" style="font-size:1rem;letter-spacing:1px;user-select:all;word-break:break-all;"></code></p>
+          <p style="margin:0 0 6px;"><b>2.</b> Type the 6-digit code the app shows now.</p>
+          <input type="text" id="mfaCode" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="123456" style="max-width:180px;" />
+          <button class="btn primary" type="button" id="mfaEnable" style="margin-left:8px;">Turn on</button>
+        </div>
+        <div id="mfaCodes" hidden>
+          <p style="margin:0 0 8px;color:var(--ok);font-weight:700;">Two-step login is on ✓</p>
+          <p style="margin:0 0 8px;">Save these recovery codes somewhere safe. Each one works once if you lose your phone. They are shown only this one time.</p>
+          <pre id="mfaCodeList" style="background:#f4f6fa;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:1rem;line-height:1.7;user-select:all;margin:0;"></pre>
+        </div>
+        <div id="mfaOn" hidden>
+          <p style="margin:0 0 6px;color:var(--ok);font-weight:700;">Two-step login is on ✓</p>
+          <p class="muted" id="mfaLeft" style="margin:0 0 14px;"></p>
+          <p style="margin:0 0 6px;">To turn it off, type a current code from the app (or a recovery code):</p>
+          <input type="text" id="mfaOffCode" autocomplete="off" maxlength="24" placeholder="123456" style="max-width:180px;" />
+          <button class="btn danger" type="button" id="mfaDisable" style="margin-left:8px;">Turn off</button>
+        </div>
+        <p id="mfaMsg" style="margin:12px 0 0;color:var(--err);font-weight:600;" hidden></p>
+      </div>
+      <div class="dlg-foot">
+        <button class="btn" type="button" id="mfaClose">Close</button>
       </div>
     </form>
   </dialog>
