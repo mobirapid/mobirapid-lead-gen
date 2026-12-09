@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Two-step login — Mobirapid Admin</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .auth-wrap { min-height: 80vh; display: grid; place-items: center; padding: 40px 20px; }
+    .auth-card { width: 100%; max-width: 360px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 28px; }
+    .auth-card h1 { font-size: 1.3rem; margin: 0 0 4px; }
+    .auth-card p { color: var(--muted); margin: 0 0 20px; font-size: 0.9rem; }
+    .auth-card button { width: 100%; margin-top: 6px; border: none; border-radius: 12px; padding: 13px; background: var(--brand); color: #fff; font-weight: 700; cursor: pointer; }
+    .auth-card button:hover { background: var(--brand-dark); }
+    .err-msg { color: var(--err); font-size: 0.88rem; margin: 0 0 14px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <div class="brand" style="margin-bottom:18px;">
+        <span class="brand-mark">M</span><span class="brand-name">Mobirapid Admin</span>
+      </div>
+      <h1>Enter your code</h1>
+      <p>Open your authenticator app and type the 6-digit code for Mobirapid Admin.</p>
+      <p class="err-msg" id="errMsg" hidden>That code didn't work. Try the newest code from the app.</p>
+      <form method="POST" action="/manage/login/verify">
+        <div class="field">
+          <label for="code">6-digit code</label>
+          <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="24" required autofocus />
+        </div>
+        <button type="submit">Verify</button>
+      </form>
+      <p style="margin:16px 0 0;font-size:0.84rem;">Lost your phone? Type one of your recovery codes instead. <a href="/manage/login">Back to sign in</a></p>
+    </div>
+  </div>
+  <script>
+    if (new URLSearchParams(location.search).get('error')) {
+      document.getElementById('errMsg').hidden = false;
+    }
+  </script>
+</body>
+</html>
