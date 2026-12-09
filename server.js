@@ -15,12 +15,17 @@ const PORT = process.env.PORT || 3000;
 // Behind LiteSpeed/Passenger (cPanel), Node sits behind a reverse proxy.
 // Trust it so Express reads the real client IP and protocol from X-Forwarded-* headers.
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
 
 // Force HTTPS — only when actually proxied over http (skips local dev, which has no proxy header).
+// Also send www.<domain> to the bare domain, so only one version of each URL gets indexed.
 app.use((req, res, next) => {
   const xfp = req.headers['x-forwarded-proto'];
-  if (xfp && xfp !== 'https' && !req.secure) {
-    return res.redirect(301, 'https://' + req.headers.host + req.originalUrl);
+  const host = String(req.headers.host || '');
+  const bare = host.replace(/^www\./i, '');
+  const insecure = xfp && xfp !== 'https' && !req.secure;
+  if (insecure || bare !== host) {
+    return res.redirect(301, (xfp || insecure ? 'https' : req.protocol) + '://' + bare + req.originalUrl);
   }
   next();
 });
@@ -32,6 +37,7 @@ app.use((req, res, next) => {
   }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(self)');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
@@ -369,6 +375,8 @@ const otpLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 5, standardHeaders
 const submitLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false });
 
 // ===========================================================================
+// Parameter / utility pages: keep them out of the index but let crawlers follow their links.
+const NOINDEX = '<meta name="robots" content="noindex,follow">';
 // PUBLIC PAGES (SEO meta + analytics injected server-side)
 // ===========================================================================
 const INDEX_PATH = path.join(__dirname, 'public', 'index.html');
@@ -399,7 +407,12 @@ function renderIndex(req) {
   const title = getSetting('meta_title', '') || getSetting('brand_name', 'Mobirapid');
   const desc = getSetting('meta_description', '');
   const kw = getSetting('meta_keywords', '');
-  let ogImg = getSetting('og_image', '') || getSetting('banner_image', '');
+  // Use the first share image that actually exists on disk (a deleted upload must not leave a broken og:image).
+  let ogImg = [getSetting('og_image', ''), getSetting('banner_image', ''), '/og-default.png'].find((u) => {
+    if (!u) return false;
+    if (!u.startsWith('/')) return true;
+    try { return fs.statSync(path.join(__dirname, 'public', u.split('?')[0])).isFile(); } catch { return false; }
+  }) || '';
   if (ogImg && ogImg.startsWith('/')) ogImg = base + ogImg;
   const seo =
     `<title>${esc(title)}</title>\n` +
@@ -446,6 +459,17 @@ function renderIndex(req) {
   if (sub) html = html.replace(/(<p class="lead" id="heroSub">)[\s\S]*?(<\/p>)/, `$1${esc(sub)}$2`);
   return html;
 }
+// Schema helpers: brand-new units must not be marked as refurbished, and only Apple products get the Apple brand.
+function isNewUnit(m, cat) {
+  const grade = String(m.condition_grade || '');
+  if (/like[\s-]*new/i.test(grade)) return false;
+  if (/\b(brand[\s-]*new|new|sealed)\b/i.test(grade)) return true;
+  const c = cat || (() => { try { return catForProduct(m); } catch { return null; } })();
+  return !!(c && /\bnew\b/i.test(String(c.url_prefix || '').replace(/-/g, ' ') + ' ' + String(c.name || '')) && !/refurb/i.test(String(c.name || '')));
+}
+const schemaCondition = (m, cat) => 'https://schema.org/' + (isNewUnit(m, cat) ? 'NewCondition' : 'RefurbishedCondition');
+const isAppleProduct = (m) => /\b(apple|mac\s?book|imac|mac\s?mini|mac\s?studio|mac\s?pro|iphone|ipad|airpods|apple\s?watch)\b/i.test(String(m.name || ''));
+
 // Structured data (schema.org) for rich results.
 function buildJsonLd(base) {
   const abs = (u) => (u && u.startsWith('/') ? base + u : u);
@@ -461,28 +485,28 @@ function buildJsonLd(base) {
   if (addr) org.address = { '@type': 'PostalAddress', streetAddress: addr, addressCountry: 'IN' };
   const same = ['social_instagram', 'social_facebook', 'social_linkedin'].map((k) => getSetting(k, '')).filter(Boolean);
   if (same.length) org.sameAs = same;
-  if (getSetting('reviews_enabled', '0') === '1') {
-    let rating = parseFloat(getSetting('google_rating', ''));
-    let count = parseInt(getSetting('google_review_count', ''), 10);
-    if (googleLiveEnabled() && gCache.rating != null) { rating = gCache.rating; count = gCache.count || 0; }
-    if (rating > 0 && count > 0) org.aggregateRating = { '@type': 'AggregateRating', ratingValue: rating, reviewCount: count };
-  }
+  // No aggregateRating here: Google does not support self-published ratings on an Organization
+  // (the stars come from Google reviews, which are not first-party review markup on this page).
 
   const graph = [org];
   const models = db.prepare('SELECT * FROM macbook_models WHERE active = 1 ORDER BY sort_order ASC, id ASC').all();
   for (const m of models) {
+    const isNew = isNewUnit(m);
     const product = {
       '@type': 'Product', name: m.name, description: m.description || m.specs || m.name,
-      brand: { '@type': 'Brand', name: 'Apple' }, category: 'Refurbished Laptop',
-      itemCondition: 'https://schema.org/RefurbishedCondition',
+      category: isNew ? 'Laptop' : 'Refurbished Laptop',
+      itemCondition: schemaCondition(m),
     };
+    if (isAppleProduct(m)) product.brand = { '@type': 'Brand', name: 'Apple' };
+    let pUrl = base + '/book';
+    try { pUrl = base + productUrl(m); } catch { /* product without a category: keep /book */ }
     if (m.image) product.image = abs(m.image);
     const priceNum = String(m.price || '').replace(/[^\d.]/g, '');
     if (priceNum) {
       product.offers = {
         '@type': 'Offer', price: priceNum, priceCurrency: 'INR',
         availability: isSoldOut(m) ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
-        url: base + '/book', seller: { '@id': base + '/#org' },
+        url: pUrl, itemCondition: schemaCondition(m), seller: { '@id': base + '/#org' },
       };
     }
     graph.push(product);
@@ -497,9 +521,13 @@ app.get('/', (req, res) => res.type('html').send(renderIndex(req)));
 // (?model, ?cond, ?call, ?notify) work here exactly as they did on the homepage.
 app.get('/book', (req, res) => {
   const brand = getSetting('brand_name', 'Mobirapid');
+  const bookUrl = baseUrl(req) + '/book';
   const html = renderIndex(req)
     .replace('<body', '<body class="page-book"')
-    .replace(/<title>[^<]*<\/title>/, `<title>Book a Free Consultation — ${esc(brand)}</title>`);
+    .replace(/<title>[^<]*<\/title>/, `<title>Book a Free Consultation — ${esc(brand)}</title>`)
+    // /book is its own page: canonical to itself (it used to point at the homepage).
+    .replace(/<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${bookUrl}">` + (Object.keys(req.query).length ? '\n' + NOINDEX : ''))
+    .replace(/<meta property="og:url" content="[^"]*">/, `<meta property="og:url" content="${bookUrl}">`);
   res.type('html').send(html);
 });
 
@@ -587,7 +615,7 @@ app.get('/partner', (req, res) => {
 function shopShell(req, title, bodyHtml) {
   const brand = getSetting('brand_name', 'Mobirapid');
   const reserveAmt = parseInt(String(getSetting('reserve_flat_amount', '1999')).replace(/[^\d]/g, ''), 10) || 1999;
-  return pageHead(req, title + ' — ' + brand, title, baseUrl(req) + req.path, '<meta name="robots" content="noindex">') +
+  return pageHead(req, title + ' — ' + brand, title, baseUrl(req) + req.path, NOINDEX) +
     siteHeaderHtml() +
     `<main class="container page-body shop-page"><script>window.MOBI_RESERVE=${reserveAmt};window.MOBI_PREPAID_PCT=${parseFloat(getSetting('prepaid_discount_pct', '2')) || 0};</script>${bodyHtml}</main>` +
     `<script src="${ver('/shop.js')}"></script>` + pageTail();
@@ -671,7 +699,7 @@ app.post('/order/failed', (req, res) => {
 });
 
 app.get('/robots.txt', (req, res) => {
-  res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /manage\nDisallow: /api/\nSitemap: ${baseUrl(req)}/sitemap.xml\n`);
+  res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /manage\nDisallow: /api/\nDisallow: /track/\nSitemap: ${baseUrl(req)}/sitemap.xml\n`);
 });
 app.get('/sitemap.xml', (req, res) => {
   const base = baseUrl(req);
@@ -815,7 +843,7 @@ app.get('/blog', (req, res) => {
   const title = getSetting('blog_title', 'Blog') + ' — ' + brand;
   const desc = getSetting('blog_subtitle', '') || `${brand} blog — MacBook guides and Apple ecosystem tips.`;
   res.send(
-    pageHead(req, title, desc, base + '/blog') +
+    pageHead(req, title, desc, base + '/blog', (tag || q) ? NOINDEX : '') +
     siteHeaderHtml() +
     `<main class="container page-body blog-index">
       <a class="back-link" href="/">← Back to home</a>
@@ -984,7 +1012,7 @@ app.get('/compare', (req, res) => {
   res.send(
     pageHead(req, 'Compare Refurbished MacBooks — ' + brand,
       'Compare refurbished MacBook models side by side — chip, CPU & GPU cores, memory, storage, display and price. Pick the right Mac for your work.',
-      base + '/compare', ldTag) +
+      base + '/compare', ldTag + (Object.keys(req.query).length ? NOINDEX : '')) +
     siteHeaderHtml() +
     `<main class="container page-body cmp">
       <a class="back-link" href="/#modelsSection">← All MacBooks</a>
@@ -1165,14 +1193,14 @@ function renderProductPage(req, res, m, cat) {
   const ld = {
     '@context': 'https://schema.org', '@type': 'Product', name: m.name,
     description: m.description || m.specs || m.name,
-    category: isPhone ? 'Refurbished Mobile Phone' : 'Refurbished Laptop',
-    itemCondition: 'https://schema.org/RefurbishedCondition',
+    category: (isNewUnit(m, cat) ? '' : 'Refurbished ') + (isPhone ? 'Mobile Phone' : 'Laptop'),
+    itemCondition: schemaCondition(m, cat),
   };
-  if (!isPhone) ld.brand = { '@type': 'Brand', name: 'Apple' };
+  if (isAppleProduct(m)) ld.brand = { '@type': 'Brand', name: 'Apple' };
   if (m.image) ld.image = m.image.startsWith('/') ? base + m.image : m.image;
   const specRows = isPhone
-    ? [['Processor', m.cpu], ['Storage', m.storage], ['Battery health', m.battery_health], ['Colour', m.colour], ['Condition', m.condition_grade ? m.condition_grade + ' (refurbished)' : ''], ['Warranty', m.warranty]]
-    : [['Chip / CPU', m.cpu], ['GPU', m.gpu], ['Memory (RAM)', m.memory], ['Storage', m.storage], ['Display', m.display], ['Condition', m.condition_grade ? m.condition_grade + ' (refurbished)' : ''], ['Warranty', m.warranty]];
+    ? [['Processor', m.cpu], ['Storage', m.storage], ['Battery health', m.battery_health], ['Colour', m.colour], ['Condition', m.condition_grade ? m.condition_grade + (isNewUnit(m, cat) ? '' : ' (refurbished)') : ''], ['Warranty', m.warranty]]
+    : [['Chip / CPU', m.cpu], ['GPU', m.gpu], ['Memory (RAM)', m.memory], ['Storage', m.storage], ['Display', m.display], ['Condition', m.condition_grade ? m.condition_grade + (isNewUnit(m, cat) ? '' : ' (refurbished)') : ''], ['Warranty', m.warranty]];
   const rows = specRows.filter((r) => r[1]);
   const props = rows.filter((r) => !/Condition|Warranty/.test(r[0]));
   if (props.length) ld.additionalProperty = props.map((p) => ({ '@type': 'PropertyValue', name: p[0], value: p[1] }));
@@ -1183,8 +1211,8 @@ function renderProductPage(req, res, m, cat) {
   const availLd = soldOut ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock';
   if (variants.length) {
     const nums = variants.map((v) => priceNum2(v.price)).filter(Boolean);
-    ld.offers = { '@type': 'AggregateOffer', lowPrice: Math.min(...nums), highPrice: Math.max(...nums), priceCurrency: 'INR', offerCount: variants.length, availability: availLd, url: base + productUrl(m, cat) };
-  } else if (priceNum) ld.offers = { '@type': 'Offer', price: priceNum, priceCurrency: 'INR', availability: availLd, url: base + productUrl(m, cat) };
+    ld.offers = { '@type': 'AggregateOffer', lowPrice: Math.min(...nums), highPrice: Math.max(...nums), priceCurrency: 'INR', offerCount: variants.length, availability: availLd, itemCondition: schemaCondition(m, cat), url: base + productUrl(m, cat) };
+  } else if (priceNum) ld.offers = { '@type': 'Offer', price: priceNum, priceCurrency: 'INR', availability: availLd, itemCondition: schemaCondition(m, cat), url: base + productUrl(m, cat) };
   const ldTag = `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`;
   const desc = (m.description || m.specs || m.name).slice(0, 180);
   const badge = m.badge ? `<span class="pdp-badge ${soldOut ? 'soldout' : /hot/i.test(m.badge) ? 'hot' : 'avail'}">${esc(m.badge)}</span>` : '';
@@ -1245,7 +1273,7 @@ function renderProductPage(req, res, m, cat) {
               // Consultation button only when nothing else is available (no buy, no booking button).
               const consultPrimary = !canBuy && !book;
               const consult = consultPrimary ? `<a class="pdp-book" id="pdpBookBtn" data-base="/book?model=${encodeURIComponent(m.slug)}" href="${defVariant ? `/book?model=${encodeURIComponent(m.slug)}&cond=${encodeURIComponent(variantKey(defVariant))}#lead-form` : bookUrl}">Book a consultation</a>` : '';
-              const video = `<a class="pdp-book pdp-video" href="/track/video-call?model=${encodeURIComponent(m.slug)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg> Schedule video call</a>`;
+              const video = `<a class="pdp-book pdp-video" rel="nofollow" href="/track/video-call?model=${encodeURIComponent(m.slug)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg> Schedule video call</a>`;
               const compare = !isPhone ? `<a class="pdp-compare" href="/compare?ids=${encodeURIComponent(m.slug)}">Compare with other models</a>` : '';
               return `${book}${consult}${video}${shopBtns}${compare}`;
             })()}
@@ -1425,7 +1453,7 @@ app.get('/reserve', (req, res) => {
   const m = ctx.model;
   const amtStr = '₹' + ctx.amount.toLocaleString('en-IN');
   res.send(
-    pageHead(req, 'Reserve ' + m.name + ' — ' + brand, 'Reserve your MacBook with a small booking amount.', base + '/reserve', '<meta name="robots" content="noindex">') +
+    pageHead(req, 'Reserve ' + m.name + ' — ' + brand, 'Reserve your MacBook with a small booking amount.', base + '/reserve', NOINDEX) +
     siteHeaderHtml() +
     `<main class="container page-body reserve-page">
       <a class="back-link" href="/">← Back</a>
@@ -1493,7 +1521,7 @@ function verifyPayu(body) {
   return calc === String(body.hash || '');
 }
 function reservePage(req, title, body) {
-  return pageHead(req, title + ' — ' + getSetting('brand_name', 'Mobirapid'), title, baseUrl(req) + '/reserve', '<meta name="robots" content="noindex">') +
+  return pageHead(req, title + ' — ' + getSetting('brand_name', 'Mobirapid'), title, baseUrl(req) + '/reserve', NOINDEX) +
     siteHeaderHtml() + `<main class="container page-body reserve-page">${body}</main>` + pageTail();
 }
 app.post('/reserve/success', (req, res) => {
@@ -2179,6 +2207,7 @@ app.get('/track/video-call', (req, res) => {
   const model = String(req.query.model || '').slice(0, 120);
   try { db.prepare('INSERT INTO click_events (kind, model) VALUES (?, ?)').run('video-call', model); } catch (e) { console.error('click_events insert failed:', e.message); }
   const q = new URLSearchParams({ ...(model ? { model } : {}), call: 'video', utm_source: 'site', utm_medium: 'pdp', utm_campaign: 'schedule_video_call' });
+  res.set('X-Robots-Tag', 'noindex, nofollow'); // a click counter, not a page
   res.redirect('/book?' + q.toString() + '#lead-form');
 });
 
@@ -2657,7 +2686,7 @@ app.use((req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ ok: false, error: 'Not found.' });
   const brand = getSetting('brand_name', 'Mobirapid');
   res.status(404).send(
-    pageHead(req, 'Page not found — ' + brand, 'The page you are looking for could not be found.', baseUrl(req) + req.originalUrl, '<meta name="robots" content="noindex">') +
+    pageHead(req, 'Page not found — ' + brand, 'The page you are looking for could not be found.', baseUrl(req) + req.originalUrl, NOINDEX) +
     siteHeaderHtml() +
     `<main class="container page-body" style="text-align:center;padding:80px 20px;">
       <h1 style="font-size:3rem;">404</h1>
