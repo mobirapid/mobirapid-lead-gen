@@ -1080,6 +1080,25 @@
   if ($('ctPhoneIc')) $('ctPhoneIc').innerHTML = _ci.phone || '';
   if ($('ctVideoIc')) $('ctVideoIc').innerHTML = _ci.videocall || '';
 
+  // Homepage video: show a thumbnail, load the YouTube player only on click.
+  const ytFrame = $('ytFrame');
+  if (ytFrame) ytFrame.addEventListener('click', (ev) => {
+    const id = ytFrame.getAttribute('data-yt');
+    if (!id || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    ev.preventDefault();
+    const box = document.createElement('div');
+    box.className = 'yt-frame';
+    const f = document.createElement('iframe');
+    f.src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) + '?autoplay=1&rel=0';
+    f.title = 'Buy a refurbished MacBook with confidence — Mobirapid';
+    f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+    f.referrerPolicy = 'strict-origin-when-cross-origin';
+    f.allowFullscreen = true;
+    box.appendChild(f);
+    ytFrame.replaceWith(box);
+    track('video_play', { video: id });
+  });
+
   lockSubmit();
   loadSite().then(initReveal);
   initReveal();
