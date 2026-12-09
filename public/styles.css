@@ -313,7 +313,7 @@ a.contact-card:hover { transform: translateY(-4px); box-shadow: 0 20px 44px rgba
 .blog-post { max-width: 760px; }
 .blog-post h1 { font-size: 2.1rem; letter-spacing: -0.025em; margin: 0 0 8px; }
 .blog-post .blog-meta { display: block; margin: 0 0 20px; }
-.blog-hero-img { width: 100%; border-radius: var(--radius); margin: 0 0 22px; display: block; }
+.blog-hero-img { width: 100%; height: auto; border-radius: var(--radius); margin: 0 0 22px; display: block; }
 .blog-content h3 { margin: 26px 0 8px; font-size: 1.2rem; }
 .blog-content p { margin: 0 0 14px; }
 .blog-cta { margin-top: 30px; padding-top: 24px; border-top: 1px solid var(--line); }
@@ -1565,3 +1565,5 @@ button.pdp-book, button.model-reserve { font: inherit; cursor: pointer; border: 
 .video-poster img { display: block; width: 100%; height: auto; }
 @media (hover: hover) { .video-poster:hover { transform: translateY(-4px); } }
 @media (max-width: 820px) { .video-row { flex-direction: column; } .video-row .yt-frame { flex: none; width: 100%; } .video-poster { flex: none; width: 100%; max-width: 300px; } }
+/* Server-rendered product titles are links (for crawlers); keep them looking like headings */
+.model-card h3 a { color: inherit; text-decoration: none; }
