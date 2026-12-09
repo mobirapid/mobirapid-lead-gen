@@ -76,7 +76,7 @@
         ann.hidden = false; ann.textContent = s.announce_text;
       } else { ann.hidden = true; }
     }
-    if (s.brand_name) { $('brandName').textContent = s.brand_name; document.title = s.brand_name + ' — Book a Free Consultation'; }
+    if (s.brand_name) { $('brandName').textContent = s.brand_name; } // the page title is set by the server (SEO): do not overwrite it here
     if (s.logo_path) {
       // When a logo is uploaded, show only the logo — most logos already include
       // the brand name, so hide the "M" mark and the separate wordmark to avoid clutter.
@@ -386,7 +386,7 @@
       const short = String(c.name).replace(/^Refurbished\s+/i, '');
       const img = c.icon_image || ((models || []).find((m) => m.category === c.slug && m.image) || {}).image || '';
       return `<a class="cat-chip" href="/c/${esc(c.slug)}">
-        <span class="cat-chip-ring">${img ? `<img src="${esc(img)}" alt="${esc(short)}" loading="lazy">` : `<span class="cat-chip-letter">${esc(short.charAt(0))}</span>`}</span>
+        <span class="cat-chip-ring">${img ? `<img src="${esc(img)}" alt="${esc(short)}" width="68" height="68" decoding="async">` : `<span class="cat-chip-letter">${esc(short.charAt(0))}</span>`}</span>
         <span class="cat-chip-name">${esc(short)}</span>
       </a>`;
     }).join('');
