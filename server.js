@@ -400,6 +400,119 @@ const HEAD_COMMON =
   '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' +
   '<link rel="icon" href="/favicon.ico" sizes="any">' +
   '<link rel="apple-touch-icon" href="/apple-touch-icon.png">';
+// Read an uploaded image's pixel size from its header (PNG / JPEG / WebP / GIF), cached per file
+// version. Lets <img> tags carry width/height so the page does not jump while images load.
+const _imgDimCache = new Map();
+function imgDims(src) {
+  try {
+    if (!src || !src.startsWith('/') || src.startsWith('//')) return null;
+    const file = path.join(__dirname, 'public', decodeURIComponent(src.split('?')[0]));
+    if (!file.startsWith(path.join(__dirname, 'public'))) return null;
+    const st = fs.statSync(file);
+    const key = file + ':' + st.mtimeMs + ':' + st.size;
+    if (_imgDimCache.has(key)) return _imgDimCache.get(key);
+    const fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(Math.min(st.size, 512 * 1024));
+    fs.readSync(fd, buf, 0, buf.length, 0);
+    fs.closeSync(fd);
+    let d = null;
+    if (buf.length > 24 && buf.readUInt32BE(0) === 0x89504e47) d = { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+    else if (buf.length > 10 && buf.toString('ascii', 0, 3) === 'GIF') d = { w: buf.readUInt16LE(6), h: buf.readUInt16LE(8) };
+    else if (buf.length > 30 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
+      const t = buf.toString('ascii', 12, 16);
+      if (t === 'VP8X') d = { w: 1 + buf.readUIntLE(24, 3), h: 1 + buf.readUIntLE(27, 3) };
+      else if (t === 'VP8 ') d = { w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff };
+      else if (t === 'VP8L') { const b = buf.readUInt32LE(21); d = { w: (b & 0x3fff) + 1, h: ((b >> 14) & 0x3fff) + 1 }; }
+    } else if (buf.length > 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+      let i = 2;
+      while (i + 9 < buf.length) {
+        if (buf[i] !== 0xff) { i++; continue; }
+        const m = buf[i + 1];
+        if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) { d = { w: buf.readUInt16BE(i + 7), h: buf.readUInt16BE(i + 5) }; break; }
+        if (m === 0xd8 || (m >= 0xd0 && m <= 0xd7) || m === 0x01 || m === 0xff) { i += (m === 0xff ? 1 : 2); continue; }
+        i += 2 + buf.readUInt16BE(i + 2);
+      }
+    }
+    if (d && !(d.w > 0 && d.h > 0 && d.w < 20000 && d.h < 20000)) d = null;
+    _imgDimCache.set(key, d);
+    return d;
+  } catch { return null; }
+}
+const imgSize = (src) => { const d = imgDims(src); return d ? ` width="${d.w}" height="${d.h}"` : ''; };
+
+// Put the homepage's main content into the HTML the server sends (categories, products,
+// how-it-works, FAQ, about), so search engines and slow phones see it before any JavaScript
+// runs. app.js then redraws the same sections with the interactive versions.
+function ssrHome(html) {
+  const fill = (h, marker, content) => (h.includes(marker) ? h.replace(marker, () => marker.replace('></div>', '>' + content + '</div>')) : h);
+  const show = (h, open) => h.replace(open, () => open.replace(' hidden>', '>'));
+  const setText = (h, id, tag, text) => (text ? h.replace(new RegExp(`(<${tag}[^>]*id="${id}"[^>]*>)[\\s\\S]*?(</${tag}>)`), (_, a, b) => a + esc(text) + b) : h);
+  const safe = (fn) => { try { html = fn(html) || html; } catch (e) { console.error('ssrHome section failed:', e.message); } };
+  const cats = db.prepare('SELECT * FROM categories WHERE active = 1 ORDER BY sort_order ASC, id ASC').all();
+  const catBy = {}; for (const c of cats) catBy[c.slug] = c;
+  const models = db.prepare(`SELECT m.* FROM macbook_models m LEFT JOIN categories c ON c.slug = m.category
+                             WHERE m.active = 1 AND (c.active = 1 OR c.slug IS NULL) ORDER BY m.sort_order ASC, m.id ASC`).all();
+  safe((h) => {
+    if (cats.length < 2) return h;
+    const chips = cats.map((c) => {
+      const short = String(c.name).replace(/^Refurbished\s+/i, '');
+      const img = c.icon_image || (models.find((m) => m.category === c.slug && m.image) || {}).image || '';
+      return `<a class="cat-chip" href="/c/${esc(c.slug)}"><span class="cat-chip-ring">${img ? `<img src="${esc(img)}" alt="${esc(short)}" width="68" height="68" decoding="async">` : `<span class="cat-chip-letter">${esc(short.charAt(0))}</span>`}</span><span class="cat-chip-name">${esc(short)}</span></a>`;
+    }).join('');
+    return show(fill(h, '<div class="cat-strip" id="catStrip"></div>', chips), '<section class="cat-strip-section" id="catStripSection" hidden>');
+  });
+  safe((h) => {
+    let items = parseJsonSetting('how_steps', []);
+    items = (Array.isArray(items) ? items : []).filter((x) => x && String(x.title || '').trim());
+    if (getSetting('how_enabled', '1') === '0' || !items.length) return h;
+    const steps = items.map((x, i) => {
+      const inner = `<span class="step-head"><span class="step-num">Step ${i + 1}</span></span><h3>${esc(x.title)}</h3>${x.note ? `<p>${esc(x.note)}</p>` : ''}${x.link ? `<span class="step-link">${esc(x.link_text || 'Learn more')} →</span>` : ''}`;
+      return x.link ? `<a class="step step-clickable" href="${esc(x.link)}">${inner}</a>` : `<div class="step">${inner}</div>`;
+    }).join('');
+    return setText(fill(h, '<div class="steps" id="stepsGrid"></div>', steps), 'howTitle', 'h2', getSetting('how_title', ''));
+  });
+  safe((h) => {
+    const home = models.filter((m) => !catBy[m.category] || catBy[m.category].show_home !== 0);
+    if (!home.length) return h;
+    const cards = home.map((m) => {
+      const cat = catBy[m.category];
+      let url = '/book';
+      try { url = productUrl(m, cat); } catch { /* keep /book */ }
+      const so = isSoldOut(m);
+      const badge = m.badge ? `<span class="model-badge ${so ? 'soldout' : /hot/i.test(m.badge) ? 'hot' : 'avail'}">${esc(m.badge)}</span>` : '';
+      const note = m.price ? priceNoteFor(m, cat) : '';
+      return `<article class="model-card${so ? ' oos' : ''}" data-cat="${esc(m.category || '')}">
+        ${m.image ? `<div class="model-img" style="background-image:url('${esc(m.image)}')">${badge}</div>` : `<div class="model-img placeholder">${badge}<span></span></div>`}
+        <div class="model-body">
+          <h3><a href="${esc(url)}">${esc(m.name)}</a></h3>
+          ${m.specs ? `<p class="model-specs">${esc(m.specs)}</p>` : ''}
+          ${m.description ? `<p class="model-desc">${esc(m.description)}</p>` : ''}
+          <div class="model-pricerow">${m.price ? `<span class="model-price">${esc(m.price)}</span>` : ''}</div>
+          <div class="model-meta">${note ? `<span class="model-gst">${esc(note)}</span>` : ''}${m.condition_grade ? `<a class="model-grade cond-pill ${gradeBadgeClass(m.condition_grade)}" href="/condition">${esc(m.condition_grade)}</a>` : ''}</div>
+          ${m.warranty ? `<p class="model-warranty">${esc(m.warranty)}</p>` : ''}
+          <div class="model-foot"><a class="model-cta" href="${esc(url)}">View details →</a></div>
+        </div>
+      </article>`;
+    }).join('');
+    h = show(fill(h, '<div class="models-grid car-track" id="modelsGrid"></div>', cards), '<section class="models" id="modelsSection" hidden>');
+    h = setText(h, 'modelsTitle', 'h2', getSetting('models_title', ''));
+    return setText(h, 'modelsSubtitle', 'p', getSetting('models_subtitle', ''));
+  });
+  safe((h) => {
+    const text = getSetting('about_text', '').trim();
+    if (getSetting('about_enabled', '1') !== '1' || !text) return h;
+    const paras = text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+    return setText(show(fill(h, '<div class="about-text" id="aboutText"></div>', paras), '<section class="about" id="about" hidden>'), 'aboutTitle', 'h2', getSetting('about_title', ''));
+  });
+  safe((h) => {
+    const items = parseJsonSetting('faq_items', []);
+    if (getSetting('faq_enabled', '1') !== '1' || !Array.isArray(items) || !items.length) return h;
+    const list = items.filter((f) => f && f.q).map((f) => `<details class="faq-item"><summary>${esc(f.q)}<span class="faq-plus">+</span></summary><div class="faq-answer">${esc(f.a)}</div></details>`).join('');
+    return setText(show(fill(h, '<div class="faq-list" id="faqList"></div>', list), '<section class="faq" id="faqSection" hidden>'), 'faqTitle', 'h2', getSetting('faq_title', ''));
+  });
+  return html;
+}
+
 function renderIndex(req) {
   if (indexTemplate == null) indexTemplate = fs.readFileSync(INDEX_PATH, 'utf8');
   const base = baseUrl(req);
@@ -457,7 +570,7 @@ function renderIndex(req) {
   if (eyebrow) html = html.replace(/(<p class="eyebrow" id="eyebrow">)[\s\S]*?(<\/p>)/, `$1${esc(eyebrow)}$2`);
   if (heading) html = html.replace(/(<h1 id="heroHeading">)[\s\S]*?(<\/h1>)/, `$1${esc(heading)}$2`);
   if (sub) html = html.replace(/(<p class="lead" id="heroSub">)[\s\S]*?(<\/p>)/, `$1${esc(sub)}$2`);
-  return html;
+  return ssrHome(html);
 }
 // Schema helpers: brand-new units must not be marked as refurbished, and only Apple products get the Apple brand.
 function isNewUnit(m, cat) {
@@ -894,7 +1007,7 @@ app.get('/blog/:slug', (req, res) => {
     `<main class="container page-body blog-post"><a class="back-link" href="/blog">← All articles</a>
     <h1>${esc(post.title)}</h1>
     <p class="blog-meta">${esc(post.author || brand)} · ${fmtBlogDate(post.created_at)}</p>
-    ${post.cover_image ? `<img class="blog-hero-img" src="${esc(post.cover_image)}" alt="${esc(post.title)}">` : ''}
+    ${post.cover_image ? `<img class="blog-hero-img" src="${esc(post.cover_image)}" alt="${esc(post.title)}"${imgSize(post.cover_image)}>` : ''}
     <div class="page-content blog-content">${post.content || ''}</div>
     ${tagsHtml}
     <div class="blog-cta"><a class="hero-button" href="/book">Book a free consultation →</a></div>
@@ -1231,7 +1344,7 @@ function renderProductPage(req, res, m, cat) {
           if (!gallery.length && m.image) gallery = [m.image];
           gallery = gallery.filter(Boolean);
           if (!gallery.length) return `<div class="pdp-media"><div class="pdp-media-ph"><span></span></div>${badge}</div>`;
-          const main = `<div class="pdp-media" id="pdpMain">${badge}<img id="pdpMainImg" src="${esc(gallery[0])}" alt="${esc(m.name)}"></div>`;
+          const main = `<div class="pdp-media" id="pdpMain">${badge}<img id="pdpMainImg" src="${esc(gallery[0])}" alt="${esc(m.name)}"${imgSize(gallery[0])} fetchpriority="high"></div>`;
           const thumbs = gallery.length > 1
             ? `<div class="pdp-thumbs" id="pdpThumbs">${gallery.map((g, i) => `<button type="button" class="pdp-thumb${i === 0 ? ' on' : ''}" data-img="${esc(g)}"><img src="${esc(g)}" alt="${esc(m.name)} photo ${i + 1}" loading="lazy"></button>`).join('')}</div>`
             : '';
@@ -1354,6 +1467,7 @@ app.get('/c/:slug', (req, res) => {
   const items = db.prepare('SELECT * FROM macbook_models WHERE category = ? AND active = 1 ORDER BY sort_order ASC, id ASC').all(cat.slug);
   const ld = { '@context': 'https://schema.org', '@type': 'ItemList', name: cat.name,
     itemListElement: items.map((m, i) => ({ '@type': 'ListItem', position: i + 1, url: base + productUrl(m, cat), name: m.name })) };
+  let cardIdx = 0; // first row of product photos loads eagerly (they are above the fold)
   const card = (m) => {
     const priceNote = priceNoteFor(m, cat);
     const sub = cat.fields === 'phone'
@@ -1362,7 +1476,7 @@ app.get('/c/:slug', (req, res) => {
     const so = isSoldOut(m);
     const bd = m.badge ? `<span class="model-badge ${so ? 'soldout' : /hot/i.test(m.badge) ? 'hot' : 'avail'}">${esc(m.badge)}</span>` : '';
     return `<article class="model-card${so ? ' oos' : ''}">
-      <div class="model-media">${m.image ? `<img src="${esc(m.image)}" alt="${esc(m.name)}" loading="lazy" decoding="async">` : '<div class="model-ph"></div>'}${bd}</div>
+      <div class="model-media">${m.image ? `<img src="${esc(m.image)}" alt="${esc(m.name)}"${imgSize(m.image)}${cardIdx++ < 4 ? ' fetchpriority="' + (cardIdx === 1 ? 'high' : 'auto') + '"' : ' loading="lazy"'} decoding="async">` : '<div class="model-ph"></div>'}${bd}</div>
       <div class="model-body">
         <h3>${esc(m.name)}</h3>
         ${sub ? `<p class="model-specs">${esc(sub)}</p>` : ''}
