@@ -831,6 +831,7 @@ app.get('/sitemap.xml', (req, res) => {
     { loc: '/compare', lastmod: today, priority: '0.7' },
     { loc: '/condition', lastmod: today, priority: '0.5' },
     { loc: '/blog', lastmod: today, priority: '0.8' },
+    ...Object.keys(CITY_PAGES).map((k) => ({ loc: cityPath(k), lastmod: today, priority: '0.8' })),
     ...cats.map((c) => ({ loc: '/c/' + c.slug, lastmod: today, priority: '0.8' })),
     ...prods.map((p) => ({ loc: '/' + (prefixOf[p.category] || 'macbook') + '/' + p.slug, lastmod: today, priority: '0.7' })),
     ...pages.map((p) => ({ loc: '/p/' + p.slug, lastmod: today, priority: '0.4' })),
@@ -877,7 +878,7 @@ function shopHeaderHtml() {
 function siteFooterHtml() {
   const legal = esc(getSetting('legal_name', '') || getSetting('brand_name', 'Mobirapid'));
   const pages = db.prepare("SELECT slug, title FROM content_pages WHERE slug != 'partner' ORDER BY sort_order ASC").all();
-  const links = ['<a href="/blog">Blog</a>', '<a href="/condition">Condition grades</a>', '<a href="/partner">Partner with us</a>'].concat(pages.map((p) => `<a href="/p/${esc(p.slug)}">${esc(p.title)}</a>`)).join(' · ');
+  const links = ['<a href="/blog">Blog</a>', '<a href="/condition">Condition grades</a>', '<a href="/partner">Partner with us</a>', ...Object.keys(CITY_PAGES).map((k) => `<a href="${cityPath(k)}">Refurbished MacBooks in ${CITY_PAGES[k].city}</a>`)].concat(pages.map((p) => `<a href="/p/${esc(p.slug)}">${esc(p.title)}</a>`)).join(' · ');
   let trust = '';
   try {
     const logos = (JSON.parse(getSetting('trust_logos', '[]')) || []).filter((l) => l && ((l.label || '').trim() || l.image));
@@ -1296,6 +1297,36 @@ app.get('/:prefix/:slug', (req, res, next) => {
   return res.status(404).send('Product not found');
 });
 
+// Extra product-page content, built only from what the admin has entered (description, specs,
+// condition grades, warranty, USPs, FAQ) so it can never disagree with the rest of the site.
+function pdpExtraHtml(m, cat, isPhone) {
+  const out = [];
+  const kind = isPhone ? 'phone' : (isAppleProduct(m) ? 'MacBook' : 'device');
+  const bits = [m.cpu, m.memory, m.storage].filter(Boolean);
+  const about = [];
+  if (m.description) about.push(esc(m.description));
+  if (bits.length) about.push(`This ${isNewUnit(m, cat) ? 'unit' : 'refurbished unit'} is configured with ${esc(bits.join(', '))}${m.display ? `, and a ${esc(m.display)} display` : ''}.`);
+  if (m.best_for) about.push(`It is a good fit for ${esc(String(m.best_for).split(',').map((t) => t.trim()).filter(Boolean).join(', ').toLowerCase())}.`);
+  if (m.battery_health) about.push(`Battery health: ${esc(m.battery_health)}.`);
+  if (about.length) out.push(`<section class="pdp-section"><h2>About this ${kind}</h2>${about.map((p) => `<p>${p}</p>`).join('')}</section>`);
+
+  const grades = parseJsonSetting('condition_grades', []);
+  const g = (Array.isArray(grades) ? grades : []).find((x) => x && String(x.grade || '').trim().toLowerCase() === String(m.condition_grade || '').trim().toLowerCase());
+  if (g && (g.summary || g.detail)) {
+    out.push(`<section class="pdp-section"><h2>Condition: ${esc(g.grade)}</h2>${g.summary ? `<p><b>${esc(g.summary)}.</b></p>` : ''}${g.detail ? `<p>${esc(g.detail).replace(/\n/g, '<br>')}</p>` : ''}<p><a href="/condition">See how all our condition grades compare →</a></p></section>`);
+  }
+
+  out.push(`<section class="pdp-section"><h2>Warranty</h2><p>${m.warranty ? `This ${kind} comes with: <b>${esc(m.warranty)}</b>.` : `The warranty for this ${kind} is confirmed with you at purchase.`} The warranty covers hardware faults that arise in normal use. Accidental damage, liquid damage and unauthorised repair are not covered. To make a claim, contact us with your invoice and the device serial number.</p><p><a href="/p/warranty-policy">Read the full warranty policy →</a></p></section>`);
+
+  const usps = parseJsonSetting('usps', []);
+  const list = (Array.isArray(usps) ? usps : []).filter((u) => u && String(u.title || '').trim());
+  if (list.length) out.push(`<section class="pdp-section"><h2>Included with every purchase</h2><ul class="pdp-included">${list.map((u) => `<li>${esc(u.title)}${u.note ? ` <span>(${esc(u.note)})</span>` : ''}</li>`).join('')}</ul></section>`);
+
+  const faq = siteFaqHtml();
+  if (faq) out.push(`<section class="pdp-section"><h2>${esc(getSetting('faq_title', 'Frequently asked questions'))}</h2><div class="faq-list">${faq}</div></section>`);
+  return out.join('\n');
+}
+
 function renderProductPage(req, res, m, cat) {
   const isPhone = cat.fields === 'phone';
   const base = baseUrl(req);
@@ -1424,6 +1455,7 @@ function renderProductPage(req, res, m, cat) {
         <h2>What can this MacBook run?</h2>
         <p class="pdp-software">${esc(m.software)}</p>
       </section>` : ''}
+      ${pdpExtraHtml(m, cat, isPhone)}
     </main>
     <script>(function(){var t=document.getElementById('pdpThumbs');if(!t)return;var main=document.getElementById('pdpMainImg');t.addEventListener('click',function(e){var b=e.target.closest('.pdp-thumb');if(!b)return;main.src=b.getAttribute('data-img');t.querySelectorAll('.pdp-thumb').forEach(function(x){x.classList.toggle('on',x===b);});});})();</script>
     <script>(function(){var w=document.getElementById('condOpts');if(!w)return;
@@ -1459,6 +1491,120 @@ function renderProductPage(req, res, m, cat) {
 }
 
 // Category landing page (server-rendered) — lists all products in a category.
+// ===========================================================================
+// CITY PAGES — /refurbished-macbook-jaipur and /refurbished-macbook-bengaluru
+// One page per office, for people searching "refurbished MacBook <city>". The office
+// details below mirror the registered addresses shown in the site footer: update both together.
+// ===========================================================================
+const CITY_PAGES = {
+  jaipur: { city: 'Jaipur', region: 'Rajasthan', office: 'Head office', street: 'A1, Above HDFC Bank, First Floor, Dev Nagar, Tonk Road', postal: '', gstin: '08AAPCM9747E1ZV', mapKey: 'google_maps_embed' },
+  bengaluru: { city: 'Bengaluru', region: 'Karnataka', office: 'Branch office', street: 'AVS Compound, 27, 4th Block, Koramangala', postal: '560034', gstin: '29AAPCM9747E1ZR', mapKey: 'google_maps_embed_2' },
+};
+const cityPath = (key) => '/refurbished-macbook-' + key;
+function siteFaqHtml() {
+  const items = parseJsonSetting('faq_items', []);
+  if (getSetting('faq_enabled', '1') !== '1' || !Array.isArray(items)) return '';
+  return items.filter((f) => f && f.q).map((f) => `<details class="faq-item"><summary>${esc(f.q)}<span class="faq-plus">+</span></summary><div class="faq-answer">${esc(f.a)}</div></details>`).join('');
+}
+for (const key of Object.keys(CITY_PAGES)) {
+  app.get(cityPath(key), (req, res) => {
+    const c = CITY_PAGES[key];
+    const base = baseUrl(req);
+    const brand = getSetting('brand_name', 'Mobirapid');
+    const url = base + cityPath(key);
+    const phone = (getSetting('customer_care_phone', '') || getSetting('social_phone', '')).trim();
+    const phoneDigits = phone.replace(/[^\d]/g, '');
+    const wa = (getSetting('social_whatsapp', '') || '').replace(/[^\d]/g, '');
+    const fullAddr = `${c.street}, ${c.city}, ${c.region}${c.postal ? ' ' + c.postal : ''}`;
+    let mapSrc = getSetting(c.mapKey, '').trim();
+    const im = mapSrc.match(/src=["']([^"']+)["']/i);
+    if (im) mapSrc = im[1];
+    if (!/^https:\/\/www\.google\.com\/maps\/embed/.test(mapSrc)) mapSrc = '';
+    const cats = db.prepare('SELECT * FROM categories WHERE active = 1').all();
+    const catBy = {}; for (const k of cats) catBy[k.slug] = k;
+    const items = db.prepare(`SELECT m.* FROM macbook_models m LEFT JOIN categories k ON k.slug = m.category
+                              WHERE m.active = 1 AND (k.active = 1 OR k.slug IS NULL) ORDER BY m.sort_order ASC, m.id ASC`).all()
+      .filter((m) => isAppleProduct(m) && !isSoldOut(m));
+    let steps = parseJsonSetting('how_steps', []);
+    steps = (Array.isArray(steps) ? steps : []).filter((x) => x && String(x.title || '').trim());
+    const other = Object.keys(CITY_PAGES).filter((k) => k !== key);
+    const ld = [
+      { '@context': 'https://schema.org', '@type': 'ElectronicsStore', '@id': url + '#store', name: `${brand} — ${c.city}`, url,
+        parentOrganization: { '@id': base + '/#org' },
+        address: { '@type': 'PostalAddress', streetAddress: c.street, addressLocality: c.city, addressRegion: c.region, ...(c.postal ? { postalCode: c.postal } : {}), addressCountry: 'IN' },
+        ...(phoneDigits ? { telephone: '+91' + phoneDigits.slice(-10) } : {}),
+        ...(getSetting('logo_path', '') ? { image: base + getSetting('logo_path', '') } : {}),
+        areaServed: { '@type': 'City', name: c.city } },
+      { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: base + '/' },
+        { '@type': 'ListItem', position: 2, name: `Refurbished MacBooks in ${c.city}`, item: url }] },
+    ];
+    const ldTag = ld.map((o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`).join('');
+    const cards = items.map((m) => {
+      const cat = catBy[m.category];
+      const lv = lowestVariant(m);
+      const note = priceNoteFor(m, cat);
+      const price = lv ? `<span class="from-tag">From</span> ${esc(lv.price)}` : esc(m.price || '');
+      return `<article class="model-card">
+        <div class="model-media">${m.image ? `<img src="${esc(m.image)}" alt="${esc(m.name)}"${imgSize(m.image)} loading="lazy" decoding="async">` : '<div class="model-ph"></div>'}</div>
+        <div class="model-body">
+          <h3><a href="${esc(productUrl(m, cat))}">${esc(m.name)}</a></h3>
+          ${m.specs ? `<p class="model-specs">${esc([m.specs, m.condition_grade].filter(Boolean).join(' · '))}</p>` : ''}
+          ${price ? `<div class="model-price">${price}${note ? ` <span class="model-gst">${esc(note)}</span>` : ''}</div>` : ''}
+          <div class="model-foot"><a class="model-cta" href="${esc(productUrl(m, cat))}">View details →</a></div>
+        </div>
+      </article>`;
+    }).join('');
+    res.send(
+      pageHead(req, `Refurbished MacBooks in ${c.city} — ${brand}`,
+        `Buy a quality-checked refurbished MacBook in ${c.city} from ${brand}: live video check before you pay, GST invoice with serial number, and pickup from our ${c.city} office.`,
+        url, ldTag) +
+      siteHeaderHtml() +
+      `<main class="container page-body city-page">
+        <a class="back-link" href="/">← Home</a>
+        <h1>Refurbished MacBooks in ${esc(c.city)}</h1>
+        <p class="cat-tagline">Buy a quality-checked refurbished MacBook from ${esc(brand)}'s ${esc(c.city)} office. See the exact device on a live video call first, then collect it from our office or have it delivered.</p>
+        <section class="pdp-section">
+          <h2>Our ${esc(c.city)} office</h2>
+          <div class="addr-card">
+            <div class="addr-info">
+              <span class="contact-label">${esc(c.office)} · ${esc(c.city)}</span>
+              <p class="addr-body">${esc(fullAddr)}</p>
+              <ul class="addr-list">
+                ${phone ? `<li><b>Call</b><span><a href="tel:+91${esc(phoneDigits.slice(-10))}">${esc(phone)}</a></span></li>` : ''}
+                ${wa ? `<li><b>WhatsApp</b><span><a href="https://wa.me/91${esc(wa.slice(-10))}" target="_blank" rel="noopener">Chat with us</a></span></li>` : ''}
+                <li><b>GSTIN</b><span>${esc(c.gstin)}</span></li>
+              </ul>
+              <a class="addr-link" href="/book">Book a visit or a video call →</a>
+            </div>
+            ${mapSrc ? `<div class="addr-map"><iframe src="${esc(mapSrc)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen title="${esc(brand)} ${esc(c.city)} office on Google Maps"></iframe></div>` : ''}
+          </div>
+          <p class="city-note">Please call or book before you visit, so the device you want is ready for you to inspect.</p>
+        </section>
+        ${steps.length ? `<section class="pdp-section">
+          <h2>How buying works in ${esc(c.city)}</h2>
+          <ol class="city-steps">${steps.map((x) => `<li><b>${esc(x.title)}</b>${x.note ? ` — ${esc(x.note)}` : ''}${x.link ? ` <a href="${esc(x.link)}">${esc(x.link_text || 'Learn more')}</a>` : ''}</li>`).join('')}</ol>
+        </section>` : ''}
+        ${cards ? `<section class="pdp-section">
+          <h2>MacBooks available now</h2>
+          <div class="models-grid cat-grid-page">${cards}</div>
+          <p style="margin-top:18px;"><a class="pdp-compare" href="/compare">Compare all models side by side</a></p>
+        </section>` : ''}
+        <section class="pdp-section">
+          <h2>GST invoice for ${esc(c.city)} buyers and businesses</h2>
+          <p>Every purchase comes with a GST invoice that shows the device's serial number. Our ${esc(c.city)} office is registered in ${esc(c.region)} under GSTIN ${esc(c.gstin)}. If you are buying for a company, tell us your GSTIN when you book and we will put it on the invoice.</p>
+        </section>
+        ${siteFaqHtml() ? `<section class="pdp-section"><h2>${esc(getSetting('faq_title', 'Frequently asked questions'))}</h2><div class="faq-list">${siteFaqHtml()}</div></section>` : ''}
+        <section class="pdp-section">
+          <p>Also buying in ${other.map((k) => `<a href="${cityPath(k)}">${esc(CITY_PAGES[k].city)}</a>`).join(' or ')}? We have an office there too.</p>
+          <p style="margin-top:18px;"><a class="pdp-book" href="/book">Book a free consultation →</a></p>
+        </section>
+      </main>` +
+      pageTail()
+    );
+  });
+}
+
 app.get('/c/:slug', (req, res) => {
   const cat = catBySlug(req.params.slug);
   if (!cat) return res.status(404).send('Category not found');
