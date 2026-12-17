@@ -885,6 +885,45 @@ const LEAD_PAGES = {
 };
 const LEAD_PAGE_KEYS = Object.keys(LEAD_PAGES);
 
+// Admin overrides (Admin → Lead Pages) are stored as one JSON setting per page
+// (lead_page_<key>) and merged over the defaults above, so a page's copy, FAQs and
+// dropdown options can be edited — or the page switched off — without a deploy.
+const LP_TEXT = ['title', 'desc', 'eyebrow', 'heading', 'lead', 'cta', 'whyTitle', 'stepsTitle', 'formTitle', 'formSub', 'submit', 'success', 'note', 'messageLabel', 'messagePh'];
+const LP_LONG = new Set(['desc', 'lead', 'success', 'note', 'formSub', 'messagePh']);
+const LP_LISTS = ['why', 'steps', 'faq'];
+const isLeadPage = (key) => Object.prototype.hasOwnProperty.call(LEAD_PAGES, key);
+function leadPageDefaults(key) {
+  const P = LEAD_PAGES[key];
+  const brand = getSetting('brand_name', 'Mobirapid');
+  return { ...P, desc: P.desc(brand), lead: P.lead(brand) };
+}
+function leadPageOverrides(key) {
+  const o = parseJsonSetting('lead_page_' + key, null);
+  return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+}
+const leadPageOn = (key) => leadPageOverrides(key).enabled !== false;
+// The page as it should render: defaults with the admin's overrides applied.
+function leadPage(key) {
+  if (!isLeadPage(key)) return null;
+  const D = leadPageDefaults(key);
+  const o = leadPageOverrides(key);
+  const P = { ...D, enabled: o.enabled !== false };
+  for (const k of LP_TEXT) if (typeof o[k] === 'string' && o[k].trim()) P[k] = o[k];
+  for (const k of LP_LISTS) if (Array.isArray(o[k]) && o[k].length) P[k] = o[k];
+  const opts = o.options && typeof o.options === 'object' ? o.options : {};
+  P.fields = D.fields.map((f) => (f.type === 'select' && Array.isArray(opts[f.id]) && opts[f.id].length ? { ...f, options: opts[f.id] } : f));
+  return P;
+}
+// Header links for the enabled lead pages (shared by every server-rendered page).
+function leadNavHtml() {
+  const sell = leadPageOn('sell') ? `<a href="${LEAD_PAGES.sell.path}">Sell</a>` : '';
+  const biz = [['corporate', 'For companies'], ['retailers', 'For retailers']].filter(([k]) => leadPageOn(k));
+  return sell + (biz.length ? `<div class="nav-drop">
+      <button type="button" class="nav-drop-btn" aria-expanded="false" aria-haspopup="true">Business <span class="nav-caret">&#9662;</span></button>
+      <div class="nav-menu">${biz.map(([k, t]) => `<a href="${LEAD_PAGES[k].path}">${t}</a>`).join('')}</div>
+    </div>` : '');
+}
+
 function leadFieldHtml(f) {
   const id = 'lf-' + f.id;
   const mark = f.required ? ' <span class="req">*</span>' : ' <span class="optional">(optional)</span>';
@@ -899,13 +938,12 @@ function leadFieldHtml(f) {
 }
 
 for (const key of LEAD_PAGE_KEYS) {
-  const P = LEAD_PAGES[key];
-  app.get(P.path, (req, res) => {
+  app.get(LEAD_PAGES[key].path, (req, res, next) => {
+    const P = leadPage(key);
+    if (!P.enabled) return next(); // switched off in the admin → falls through to the 404 page
     const base = baseUrl(req);
     const brand = getSetting('brand_name', 'Mobirapid');
     const url = base + P.path;
-    // Headline copy can be overridden from settings (lp_<page>_heading etc.) without a deploy.
-    const s = (name, def) => getSetting(`lp_${key}_${name}`, def);
     const ld = [
       { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'Home', item: base + '/' },
@@ -913,17 +951,17 @@ for (const key of LEAD_PAGE_KEYS) {
       { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: P.faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
     ];
     const ldTag = ld.map((o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`).join('');
-    const others = LEAD_PAGE_KEYS.filter((k) => k !== key);
+    const others = LEAD_PAGE_KEYS.filter((k) => k !== key && leadPageOn(k));
     res.send(
-      pageHead(req, `${P.title} — ${brand}`, P.desc(brand), url, ldTag) +
+      pageHead(req, `${P.title} — ${brand}`, P.desc, url, ldTag) +
       siteHeaderHtml() +
       `<main class="partner lead-page lead-page-${key}">
       <section class="pt-hero">
         <div class="container pt-hero-in">
-          <p class="pt-eyebrow">${esc(s('eyebrow', P.eyebrow))}</p>
-          <h1>${esc(s('heading', P.heading))}</h1>
-          <p class="pt-lead">${s('subheading', P.lead(brand))}</p>
-          <a class="pt-cta" href="#enquire">${esc(s('cta_text', P.cta))}</a>
+          <p class="pt-eyebrow">${esc(P.eyebrow)}</p>
+          <h1>${esc(P.heading)}</h1>
+          <p class="pt-lead">${P.lead}</p>
+          <a class="pt-cta" href="#enquire">${esc(P.cta)}</a>
         </div>
       </section>
 
@@ -940,8 +978,8 @@ for (const key of LEAD_PAGE_KEYS) {
 
         <section class="pt-sec" id="enquire">
           <div class="pt-form-card">
-            <h2>${esc(s('form_title', P.formTitle))}</h2>
-            <p class="form-sub">${esc(s('form_sub', P.formSub))}</p>
+            <h2>${esc(P.formTitle)}</h2>
+            <p class="form-sub">${esc(P.formSub)}</p>
             <form id="leadPageForm" data-page="${key}" data-submit="${esc(P.submit)}" data-done="${esc(P.done)}" novalidate>
               <div class="field">
                 <label for="lf-name">Full name <span class="req">*</span></label>
@@ -974,7 +1012,7 @@ for (const key of LEAD_PAGE_KEYS) {
               </label>
               <button type="submit" id="lf-submit" class="submit-btn" disabled>${esc(P.submit)}</button>
               <p class="form-status" id="lf-status" role="status"></p>
-              <p class="privacy">${esc(s('form_note', P.note))}</p>
+              <p class="privacy">${esc(P.note)}</p>
             </form>
           </div>
         </section>
@@ -984,7 +1022,7 @@ for (const key of LEAD_PAGE_KEYS) {
           <div class="faq-list lp-faq">${P.faq.map(([q, a]) => `<details class="faq-item"><summary>${esc(q)}<span class="faq-plus">+</span></summary><div class="faq-answer">${esc(a)}</div></details>`).join('')}</div>
         </section>
 
-        <p class="lp-also">Looking for something else? ${others.map((k) => `<a href="${LEAD_PAGES[k].path}">${esc(LEAD_PAGES[k].nav)}</a>`).join(' · ')} · <a href="/book">Buy a refurbished MacBook</a></p>
+        <p class="lp-also">Looking for something else? ${others.map((k) => `<a href="${LEAD_PAGES[k].path}">${esc(LEAD_PAGES[k].nav)}</a> · `).join('')}<a href="/book">Buy a refurbished MacBook</a></p>
       </div>
     </main>
     <script src="${ver('/leadform.js')}"></script>` +
@@ -1002,8 +1040,8 @@ app.get(['/retailer', '/wholesale'], (req, res) => res.redirect(301, LEAD_PAGES.
 // page's tag) so it shows up in the admin Leads inbox, CSV export and lead emails.
 app.post('/api/enquiry', submitLimiter, async (req, res) => {
   const b = req.body || {};
-  const P = LEAD_PAGES[String(b.page || '')];
-  if (!P) return res.status(400).json({ ok: false, error: 'Unknown form.' });
+  const P = leadPage(String(b.page || ''));
+  if (!P || !P.enabled) return res.status(400).json({ ok: false, error: 'Unknown form.' });
   const name = String(b.name || '').trim().slice(0, 120);
   const phone = normalizePhone(b.phone);
   if (!name) return res.status(400).json({ ok: false, error: 'Name is required.' });
@@ -1147,7 +1185,7 @@ app.get('/sitemap.xml', (req, res) => {
     { loc: '/', lastmod: today, priority: '1.0' },
     { loc: '/book', lastmod: today, priority: '0.9' },
     { loc: '/partner', lastmod: today, priority: '0.7' },
-    ...LEAD_PAGE_KEYS.map((k) => ({ loc: LEAD_PAGES[k].path, lastmod: today, priority: '0.8' })),
+    ...LEAD_PAGE_KEYS.filter(leadPageOn).map((k) => ({ loc: LEAD_PAGES[k].path, lastmod: today, priority: '0.8' })),
     { loc: '/compare', lastmod: today, priority: '0.7' },
     { loc: '/condition', lastmod: today, priority: '0.5' },
     { loc: '/blog', lastmod: today, priority: '0.8' },
@@ -1179,10 +1217,7 @@ function siteHeaderHtml() {
       <div class="nav-menu">${cats.map((c) => `<a href="/c/${esc(c.slug)}">${esc(String(c.name).replace(/^Refurbished\s+/i, ''))}</a>`).join('')}<a class="nav-menu-all" href="/#modelsSection">All products</a></div>
     </div>` : '';
     return shop;
-  })()}<a href="/compare">Compare</a><a href="/condition">Condition</a><a href="/blog">Blog</a><a href="${LEAD_PAGES.sell.path}">Sell</a><div class="nav-drop">
-      <button type="button" class="nav-drop-btn" aria-expanded="false" aria-haspopup="true">Business <span class="nav-caret">&#9662;</span></button>
-      <div class="nav-menu"><a href="${LEAD_PAGES.corporate.path}">For companies</a><a href="${LEAD_PAGES.retailers.path}">For retailers</a></div>
-    </div><a class="nav-partner" href="/partner">Partner with us</a></nav>
+  })()}<a href="/compare">Compare</a><a href="/condition">Condition</a><a href="/blog">Blog</a>${leadNavHtml()}<a class="nav-partner" href="/partner">Partner with us</a></nav>
   <button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
   ${shopHeaderHtml()}
   <span class="header-ctas"><a class="header-cta header-cta-ghost" href="/partner">Partner with us</a><a class="header-cta" href="/book">${esc(getSetting('header_cta_text', 'Book Consultation'))}</a></span>
@@ -1201,7 +1236,7 @@ function shopHeaderHtml() {
 function siteFooterHtml() {
   const legal = esc(getSetting('legal_name', '') || getSetting('brand_name', 'Mobirapid'));
   const pages = db.prepare("SELECT slug, title FROM content_pages WHERE slug != 'partner' ORDER BY sort_order ASC").all();
-  const links = ['<a href="/blog">Blog</a>', '<a href="/condition">Condition grades</a>', '<a href="/partner">Partner with us</a>', ...LEAD_PAGE_KEYS.map((k) => `<a href="${LEAD_PAGES[k].path}">${esc(LEAD_PAGES[k].nav)}</a>`), ...Object.keys(CITY_PAGES).map((k) => `<a href="${cityPath(k)}">Refurbished MacBooks in ${CITY_PAGES[k].city}</a>`)].concat(pages.map((p) => `<a href="/p/${esc(p.slug)}">${esc(p.title)}</a>`)).join(' · ');
+  const links = ['<a href="/blog">Blog</a>', '<a href="/condition">Condition grades</a>', '<a href="/partner">Partner with us</a>', ...LEAD_PAGE_KEYS.filter(leadPageOn).map((k) => `<a href="${LEAD_PAGES[k].path}">${esc(LEAD_PAGES[k].nav)}</a>`), ...Object.keys(CITY_PAGES).map((k) => `<a href="${cityPath(k)}">Refurbished MacBooks in ${CITY_PAGES[k].city}</a>`)].concat(pages.map((p) => `<a href="/p/${esc(p.slug)}">${esc(p.title)}</a>`)).join(' · ');
   let trust = '';
   try {
     const logos = (JSON.parse(getSetting('trust_logos', '[]')) || []).filter((l) => l && ((l.label || '').trim() || l.image));
@@ -1349,7 +1384,7 @@ app.get('/blog/:slug', (req, res) => {
 app.get('/api/site', (req, res) => {
   const all = getAllSettings();
   const s = {};
-  for (const k of Object.keys(all)) if (!PRIVATE_KEYS.has(k)) s[k] = all[k]; // never expose secrets
+  for (const k of Object.keys(all)) if (!PRIVATE_KEYS.has(k) && !k.startsWith('lead_page_')) s[k] = all[k]; // never expose secrets
   // Only products in active categories (a hidden category hides all its products site-wide).
   const models = db
     .prepare(`SELECT m.* FROM macbook_models m
@@ -1391,6 +1426,7 @@ app.get('/api/site', (req, res) => {
       trust_points: parseJsonSetting('trust_points', []),
       requirement_options: parseJsonSetting('requirement_options', []),
       budget_options: parseJsonSetting('budget_options', []),
+      lead_pages: Object.fromEntries(LEAD_PAGE_KEYS.map((k) => [k, leadPageOn(k)])),
     },
     models,
     categories: db.prepare('SELECT slug, name, singular, url_prefix, tagline, fields, price_note, sort_order, icon_image, CASE WHEN show_home = 0 THEN 0 ELSE 1 END AS show_home FROM categories WHERE active = 1 ORDER BY sort_order ASC, id ASC').all(),
@@ -2933,6 +2969,65 @@ app.get('/api/admin/leads.csv', requireAdmin, (req, res) => {
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename="mobirapid-leads.csv"');
   res.send(csv);
+});
+
+// Lead pages (Sell your device · Corporate · Retailers) — copy, FAQs, dropdown options, on/off.
+// Admin-only: staff roles are stopped by the /api/admin gate above.
+function leadPageAdminView(key) {
+  const D = leadPageDefaults(key);
+  const P = leadPage(key);
+  const pick = (o) => Object.fromEntries([...LP_TEXT, ...LP_LISTS].map((k) => [k, o[k]]));
+  return {
+    key, path: D.path, tag: D.tag, name: D.nav, enabled: P.enabled,
+    customised: Object.keys(leadPageOverrides(key)).some((k) => k !== 'enabled'),
+    values: pick(P), defaults: pick(D),
+    selects: D.fields.filter((f) => f.type === 'select').map((f) => ({
+      id: f.id, label: f.label, options: P.fields.find((x) => x.id === f.id).options, defaults: f.options,
+    })),
+  };
+}
+app.get('/api/admin/lead-pages', requireAdmin, requireFullRole, (req, res) => {
+  res.json({ ok: true, pages: LEAD_PAGE_KEYS.map(leadPageAdminView) });
+});
+app.put('/api/admin/lead-pages/:key', requireAdmin, requireFullRole, (req, res) => {
+  const key = String(req.params.key || '');
+  if (!isLeadPage(key)) return res.status(404).json({ ok: false, error: 'Unknown page.' });
+  const b = req.body || {};
+  const D = leadPageDefaults(key);
+  const same = (a, c) => JSON.stringify(a) === JSON.stringify(c);
+  const out = {};
+  if (b.enabled === false || b.enabled === 'false' || b.enabled === '0') out.enabled = false;
+  // Only what differs from the built-in copy is stored, so untouched fields keep following the defaults.
+  for (const k of LP_TEXT) {
+    if (typeof b[k] !== 'string') continue;
+    const v = b[k].trim().slice(0, LP_LONG.has(k) ? 2000 : 300);
+    if (v && v !== D[k]) out[k] = v;
+  }
+  for (const k of LP_LISTS) {
+    if (!Array.isArray(b[k])) continue;
+    const list = b[k]
+      .map((row) => (Array.isArray(row) ? [String(row[0] ?? '').trim().slice(0, 300), String(row[1] ?? '').trim().slice(0, 1500)] : null))
+      .filter((row) => row && row[0]).slice(0, 12);
+    if (list.length && !same(list, D[k])) out[k] = list;
+  }
+  if (b.options && typeof b.options === 'object') {
+    const opts = {};
+    for (const f of D.fields) {
+      if (f.type !== 'select' || !Array.isArray(b.options[f.id])) continue;
+      const list = [...new Set(b.options[f.id].map((x) => String(x ?? '').trim().slice(0, 120)).filter(Boolean))].slice(0, 30);
+      if (list.length && !same(list, f.options)) opts[f.id] = list;
+    }
+    if (Object.keys(opts).length) out.options = opts;
+  }
+  setSetting('lead_page_' + key, Object.keys(out).length ? JSON.stringify(out) : '');
+  res.json({ ok: true, page: leadPageAdminView(key) });
+});
+// Reset a page to the built-in copy (also switches it back on).
+app.delete('/api/admin/lead-pages/:key', requireAdmin, requireFullRole, (req, res) => {
+  const key = String(req.params.key || '');
+  if (!isLeadPage(key)) return res.status(404).json({ ok: false, error: 'Unknown page.' });
+  setSetting('lead_page_' + key, '');
+  res.json({ ok: true, page: leadPageAdminView(key) });
 });
 
 // Settings (branding, header/footer, options)
