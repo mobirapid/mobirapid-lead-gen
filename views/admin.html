@@ -25,6 +25,13 @@
     .card h3 { margin: 0 0 4px; font-size: 1.15rem; }
     .card .muted { color: var(--muted); font-size: 0.88rem; margin: 0 0 16px; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .lp-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .lp-tab { padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--ink); }
+    .lp-tab.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+    .lp-tab .lp-off { font-weight: 400; opacity: .75; }
+    .lp-fld { margin-top: 12px; }
+    .lp-hint { color: var(--muted); font-size: 0.8rem; margin: 4px 0 0; }
+    @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
     label.fld { display: block; font-weight: 600; font-size: 0.85rem; margin: 0 0 5px; }
     .save-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
     .saved-msg { color: var(--ok); font-weight: 600; font-size: 0.88rem; }
@@ -137,6 +144,7 @@
         <button class="tab" data-tab="branding">🎨 Branding &amp; Home</button>
         <button class="tab" data-tab="blog">📝 Blog</button>
         <button class="tab" data-tab="pages">📄 Compliance Pages</button>
+        <button class="tab" data-tab="leadpages">🧲 Lead Pages</button>
         <span class="side-group">Setup</span>
         <button class="tab" data-tab="options">🧾 Form Options</button>
         <button class="tab" data-tab="integrations">🔌 Payments, SMS &amp; Email</button>
@@ -652,6 +660,16 @@
         <div class="model-cat-filter" id="modelCatFilter" style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px;"></div>
         <div id="modelsList"></div>
       </div>
+    </section>
+
+    <!-- ===================== LEAD PAGES ===================== -->
+    <section class="panel" id="panel-leadpages">
+      <div class="card">
+        <h3>Lead pages</h3>
+        <p class="muted">Edit the Sell your device, Corporate and Retailers pages. Enquiries from them arrive in <b>Leads</b>, tagged by page. Leave a field as it is to keep the built-in text.</p>
+        <div class="lp-tabs" id="lpTabs"></div>
+      </div>
+      <div id="lpEditor"></div>
     </section>
 
     <!-- ===================== OPTIONS ===================== -->
