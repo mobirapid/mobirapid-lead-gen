@@ -30,7 +30,7 @@ Every lead is **saved to a database** and **emailed** to your team.
   - `/sell-your-device` — sell / buyback quote requests (tag: *Sell device*)
   - `/corporate` — B2B: bulk purchase, procurement, buyback, data erasure (tag: *Corporate / B2B*)
   - `/retailers` — wholesale / trade-pricing applications from small retailers (tag: *Retailer / Wholesale*)
-  - Copy and form fields live in `LEAD_PAGES` in `server.js`; short links `/sell`, `/b2b`, `/wholesale` redirect to them
+  - Edit each page (text, benefit cards, steps, FAQs, dropdown options, on/off) in **Admin → Lead Pages**; the built-in defaults and form fields live in `LEAD_PAGES` in `server.js`; short links `/sell`, `/b2b`, `/wholesale` redirect to them
 - Compliance pages: **Privacy Policy, Terms & Conditions, Refund/Return Policy, Warranty Policy** *(editable)*
 
 ## Admin panel (`/admin`)
