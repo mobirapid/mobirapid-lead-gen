@@ -46,7 +46,7 @@
       const safe = (name, fn) => { try { fn(); } catch (e) { console.error('Section failed:', name, e); } };
       safe('settings', () => applySettings(data.settings));
       safe('shopIcons', () => { if (String(data.settings.shop_enabled) === '1') { const si = $('shopIcons'); if (si) si.hidden = false; } });
-      safe('headerNav', () => renderHeaderNav(data.categories));
+      safe('headerNav', () => renderHeaderNav(data.categories, (data.settings || {}).lead_pages));
       safe('categoryStrip', () => renderCategoryStrip(data.categories, data.models));
       safe('bannerSlider', () => renderBannerSlider(data.settings));
       safe('ribbon', () => renderRibbon(data.settings));
@@ -409,9 +409,14 @@
   }
 
   // Header nav: one link per active category (matches the server-rendered pages' header).
-  function renderHeaderNav(categories) {
+  function renderHeaderNav(categories, leadPages) {
     const nav = $('headerNav');
     if (!nav) return;
+    // Lead pages can be switched off in the admin (Lead Pages tab); hide their links when they are.
+    const lp = leadPages || {};
+    const biz = (lp.corporate !== false ? '<a href="/corporate">For companies</a>' : '')
+      + (lp.retailers !== false ? '<a href="/retailers">For retailers</a>' : '');
+    document.querySelectorAll('[data-lp]').forEach((el) => { if (lp[el.dataset.lp] === false) el.hidden = true; });
     const cats = categories || [];
     const shop = cats.length
       ? `<div class="nav-drop">
@@ -423,9 +428,9 @@
         </div>`
       : '';
     nav.innerHTML = shop + '<a href="/compare">Compare</a><a href="/condition">Condition</a><a href="/blog">Blog</a>'
-      + '<a href="/sell-your-device">Sell</a>'
-      + '<div class="nav-drop"><button type="button" class="nav-drop-btn" aria-expanded="false" aria-haspopup="true">Business <span class="nav-caret">▾</span></button>'
-      + '<div class="nav-menu"><a href="/corporate">For companies</a><a href="/retailers">For retailers</a></div></div>'
+      + (lp.sell !== false ? '<a href="/sell-your-device">Sell</a>' : '')
+      + (biz ? '<div class="nav-drop"><button type="button" class="nav-drop-btn" aria-expanded="false" aria-haspopup="true">Business <span class="nav-caret">▾</span></button>'
+        + '<div class="nav-menu">' + biz + '</div></div>' : '')
       + '<a class="nav-partner" href="/partner">Partner with us</a>';
     nav.hidden = false;
     initNavDrop(nav);
