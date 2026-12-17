@@ -423,6 +423,9 @@
         </div>`
       : '';
     nav.innerHTML = shop + '<a href="/compare">Compare</a><a href="/condition">Condition</a><a href="/blog">Blog</a>'
+      + '<a href="/sell-your-device">Sell</a>'
+      + '<div class="nav-drop"><button type="button" class="nav-drop-btn" aria-expanded="false" aria-haspopup="true">Business <span class="nav-caret">▾</span></button>'
+      + '<div class="nav-menu"><a href="/corporate">For companies</a><a href="/retailers">For retailers</a></div></div>'
       + '<a class="nav-partner" href="/partner">Partner with us</a>';
     nav.hidden = false;
     initNavDrop(nav);
