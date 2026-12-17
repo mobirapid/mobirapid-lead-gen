@@ -26,6 +26,11 @@ Every lead is **saved to a database** and **emailed** to your team.
 - Header (logo + button) and footer (text, email, policy links) — *editable from admin*
 - **Social & contact**: Instagram, Facebook, LinkedIn, Email, Call, WhatsApp icons in the footer,
   plus floating **WhatsApp** and **Call** buttons — *all editable from admin (blank = hidden)*
+- **Lead-gen pages** (each with its own OTP-verified form; enquiries land in **Admin → Leads**, tagged by page):
+  - `/sell-your-device` — sell / buyback quote requests (tag: *Sell device*)
+  - `/corporate` — B2B: bulk purchase, procurement, buyback, data erasure (tag: *Corporate / B2B*)
+  - `/retailers` — wholesale / trade-pricing applications from small retailers (tag: *Retailer / Wholesale*)
+  - Copy and form fields live in `LEAD_PAGES` in `server.js`; short links `/sell`, `/b2b`, `/wholesale` redirect to them
 - Compliance pages: **Privacy Policy, Terms & Conditions, Refund/Return Policy, Warranty Policy** *(editable)*
 
 ## Admin panel (`/admin`)
