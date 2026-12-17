@@ -417,6 +417,8 @@
     const biz = (lp.corporate !== false ? '<a href="/corporate">For companies</a>' : '')
       + (lp.retailers !== false ? '<a href="/retailers">For retailers</a>' : '');
     document.querySelectorAll('[data-lp]').forEach((el) => { if (lp[el.dataset.lp] === false) el.hidden = true; });
+    const ctas = $('leadCtas');
+    if (ctas && !ctas.querySelector('[data-lp]:not([hidden])')) ctas.hidden = true; // every lead page is off
     const cats = categories || [];
     const shop = cats.length
       ? `<div class="nav-drop">
