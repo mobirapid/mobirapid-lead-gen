@@ -1613,3 +1613,30 @@ button.pdp-book, button.model-reserve { font: inherit; cursor: pointer; border: 
   .header-cta-ghost { display: none; }
   .header-nav .nav-partner { display: inline; color: var(--brand); }
 }
+
+/* ---- Homepage buttons: Sell your device · Buy in bulk · Corporates ---- */
+.lead-ctas { padding: 34px 0 0; }
+.lead-ctas-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.lead-cta {
+  --lc: #1d4ed8; --lc-soft: rgba(29, 78, 216, .09);
+  position: relative; display: flex; align-items: center; gap: 14px; padding: 18px 18px 18px 16px;
+  background: linear-gradient(135deg, #fff 55%, var(--lc-soft) 100%);
+  border: 1px solid var(--line); border-radius: 18px; color: var(--ink);
+  box-shadow: 0 1px 2px rgba(11, 18, 32, .03), 0 10px 26px rgba(11, 18, 32, .05);
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; overflow: hidden;
+}
+.lead-cta::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--lc); }
+.lead-cta:hover, .lead-cta:focus-visible { transform: translateY(-3px); border-color: var(--lc); box-shadow: 0 2px 6px rgba(11, 18, 32, .05), 0 20px 40px rgba(11, 18, 32, .11); }
+.lead-cta:focus-visible { outline: 3px solid var(--lc-soft); outline-offset: 2px; }
+.lc-sell { --lc: #0f9d6b; --lc-soft: rgba(15, 157, 107, .11); }
+.lc-retail { --lc: #e2700d; --lc-soft: rgba(226, 112, 13, .11); }
+.lc-corp { --lc: #1d4ed8; --lc-soft: rgba(29, 78, 216, .10); }
+.lc-ic { flex: 0 0 auto; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; background: var(--lc); color: #fff; box-shadow: 0 8px 18px var(--lc-soft); }
+.lc-ic svg { width: 24px; height: 24px; }
+.lc-tx { flex: 1; min-width: 0; display: block; }
+.lc-tx b { display: block; font-family: "Rubik", "Inter", sans-serif; font-size: 1.06rem; letter-spacing: -0.015em; line-height: 1.25; }
+.lc-tx small { display: block; margin-top: 3px; color: var(--muted); font-size: .86rem; line-height: 1.4; }
+.lc-go { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #fff; border: 1px solid var(--line); color: var(--lc); font-weight: 700; transition: transform .2s ease, background .2s ease, color .2s ease; }
+.lead-cta:hover .lc-go { transform: translateX(3px); background: var(--lc); border-color: var(--lc); color: #fff; }
+@media (max-width: 900px) { .lead-ctas-grid { grid-template-columns: 1fr; gap: 10px; } .lead-ctas { padding-top: 22px; } .lead-cta { padding: 14px 14px 14px 14px; } }
+@media (prefers-reduced-motion: reduce) { .lead-cta, .lc-go { transition: none; } .lead-cta:hover { transform: none; } }
