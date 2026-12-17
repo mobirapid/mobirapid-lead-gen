@@ -1385,6 +1385,133 @@
     loadPartners();
   });
 
+  // ---------- Lead pages (Sell your device · Corporate · Retailers) ----------
+  let leadPages = [];
+  let lpCurrent = '';
+  const lpId = (name) => 'lp-' + name;
+  // Lists are edited one item per line as "Title | Text".
+  const lpListToText = (list) => (list || []).map((row) => row[0] + ' | ' + (row[1] || '')).join('\n');
+  const lpTextToList = (text) => String(text || '').split('\n').map((line) => {
+    const i = line.indexOf('|');
+    return i < 0 ? [line.trim(), ''] : [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+  }).filter((row) => row[0]);
+  const lpInput = (name, label, value, hint) => `<div class="lp-fld"><label class="fld" for="${lpId(name)}">${esc(label)}</label><input type="text" id="${lpId(name)}" value="${esc(value)}" />${hint ? `<p class="lp-hint">${hint}</p>` : ''}</div>`;
+  const lpArea = (name, label, value, rows, hint) => `<div class="lp-fld"><label class="fld" for="${lpId(name)}">${esc(label)}</label><textarea id="${lpId(name)}" rows="${rows}">${esc(value)}</textarea>${hint ? `<p class="lp-hint">${hint}</p>` : ''}</div>`;
+
+  function renderLeadTabs() {
+    const el = $('lpTabs');
+    if (!el) return;
+    el.innerHTML = leadPages.map((p) => `<button type="button" class="lp-tab${p.key === lpCurrent ? ' on' : ''}" data-lp="${esc(p.key)}">${esc(p.name)}${p.enabled ? '' : ' <span class="lp-off">(off)</span>'}</button>`).join('');
+    el.querySelectorAll('.lp-tab').forEach((b) => b.addEventListener('click', () => { lpCurrent = b.dataset.lp; renderLeadTabs(); renderLeadEditor(); }));
+  }
+  function renderLeadEditor() {
+    const el = $('lpEditor');
+    const p = leadPages.find((x) => x.key === lpCurrent);
+    if (!el || !p) return;
+    const v = p.values;
+    const itemHint = 'One per line, as <b>Title | Text</b>.';
+    el.innerHTML = `
+      <div class="card">
+        <h3>${esc(p.name)} page</h3>
+        <p class="muted"><a href="${esc(p.path)}" target="_blank" rel="noopener">${esc(p.path)}</a> · leads are tagged “${esc(p.tag)}”${p.customised ? ' · edited' : ' · using the built-in text'}</p>
+        <div class="grid2">
+          <div><label class="fld" for="lp-enabled">Page status</label>
+            <select id="lp-enabled"><option value="1"${p.enabled ? ' selected' : ''}>On — page is live</option><option value="0"${p.enabled ? '' : ' selected'}>Off — page and its menu links are hidden</option></select></div>
+          <div>${lpInput('eyebrow', 'Eyebrow (small text above the heading)', v.eyebrow).replace('class="lp-fld"', '')}</div>
+        </div>
+        ${lpInput('heading', 'Heading', v.heading)}
+        ${lpArea('lead', 'Sub-heading (basic HTML allowed)', v.lead, 3)}
+        ${lpInput('cta', 'Hero button text', v.cta)}
+      </div>
+      <div class="card">
+        <h3>Benefits</h3>
+        ${lpInput('whyTitle', 'Section title', v.whyTitle)}
+        ${lpArea('why', 'Benefit cards', lpListToText(v.why), 7, itemHint + ' Up to 12.')}
+      </div>
+      <div class="card">
+        <h3>How it works</h3>
+        ${lpInput('stepsTitle', 'Section title', v.stepsTitle)}
+        ${lpArea('steps', 'Steps (shown numbered, in this order)', lpListToText(v.steps), 5, itemHint)}
+      </div>
+      <div class="card">
+        <h3>Form</h3>
+        <div class="grid2">
+          <div>${lpInput('formTitle', 'Form title', v.formTitle).replace('class="lp-fld"', '')}</div>
+          <div>${lpInput('submit', 'Submit button text', v.submit).replace('class="lp-fld"', '')}</div>
+        </div>
+        ${lpInput('formSub', 'Text under the form title', v.formSub)}
+        ${lpInput('success', 'Message shown after a successful submit', v.success)}
+        ${lpInput('note', 'Small note under the form', v.note)}
+        <div class="grid2">
+          <div>${lpInput('messageLabel', 'Label of the optional message box', v.messageLabel)}</div>
+          <div>${lpInput('messagePh', 'Placeholder inside the message box', v.messagePh)}</div>
+        </div>
+        ${p.selects.map((sel) => lpArea('opt-' + sel.id, 'Dropdown: ' + sel.label, sel.options.join('\n'), Math.min(8, sel.options.length + 1), 'One option per line.')).join('')}
+        <p class="lp-hint" style="margin-top:12px;">Name, phone (OTP) and the form's other fields are fixed.</p>
+      </div>
+      <div class="card">
+        <h3>FAQs</h3>
+        ${lpArea('faq', 'Questions and answers', lpListToText(v.faq), 8, 'One per line, as <b>Question | Answer</b>. Up to 12.')}
+      </div>
+      <div class="card">
+        <h3>Search listing</h3>
+        ${lpInput('title', 'Page title (shown in Google and the browser tab)', v.title)}
+        ${lpArea('desc', 'Meta description', v.desc, 2)}
+        <div class="save-row" style="margin-top:16px;">
+          <button class="btn primary" id="lpSave" type="button">Save ${esc(p.name)} page</button>
+          <button class="btn" id="lpReset" type="button">Reset to built-in text</button>
+          <span class="saved-msg" id="lpSaved" hidden>Saved ✓</span>
+        </div>
+      </div>`;
+    $('lpSave').addEventListener('click', saveLeadPage);
+    $('lpReset').addEventListener('click', resetLeadPage);
+  }
+  function lpApply(page) {
+    leadPages = leadPages.map((x) => (x.key === page.key ? page : x));
+    renderLeadTabs();
+    renderLeadEditor();
+  }
+  async function saveLeadPage() {
+    const p = leadPages.find((x) => x.key === lpCurrent);
+    if (!p) return;
+    const val = (name) => ($(lpId(name)) ? $(lpId(name)).value : '');
+    const payload = { enabled: $('lp-enabled').value === '1', options: {} };
+    ['title', 'desc', 'eyebrow', 'heading', 'lead', 'cta', 'whyTitle', 'stepsTitle', 'formTitle', 'formSub', 'submit', 'success', 'note', 'messageLabel', 'messagePh'].forEach((k) => { payload[k] = val(k); });
+    ['why', 'steps', 'faq'].forEach((k) => { payload[k] = lpTextToList(val(k)); });
+    p.selects.forEach((sel) => { payload.options[sel.id] = val('opt-' + sel.id).split('\n').map((x) => x.trim()).filter(Boolean); });
+    const btn = $('lpSave'); btn.disabled = true;
+    try {
+      const r = await api('/api/admin/lead-pages/' + encodeURIComponent(p.key), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const d = await r.json();
+      if (!d.ok) { alert(d.error || 'Save failed.'); return; }
+      lpApply(d.page);
+      flash($('lpSaved'));
+    } catch (e) { alert('Save failed. Please try again.'); }
+    finally { if ($('lpSave')) $('lpSave').disabled = false; }
+  }
+  async function resetLeadPage() {
+    const p = leadPages.find((x) => x.key === lpCurrent);
+    if (!p) return;
+    if (!confirm(`Reset the ${p.name} page to the built-in text? Your edits to this page will be removed and the page switched on.`)) return;
+    const r = await api('/api/admin/lead-pages/' + encodeURIComponent(p.key), { method: 'DELETE' });
+    const d = await r.json();
+    if (!d.ok) { alert(d.error || 'Reset failed.'); return; }
+    lpApply(d.page);
+    flash($('lpSaved'));
+  }
+  async function loadLeadPages() {
+    if (!$('lpTabs')) return;
+    try {
+      const r = await api('/api/admin/lead-pages');
+      const d = await r.json();
+      if (!d.ok) return;
+      leadPages = d.pages || [];
+      if (!leadPages.some((x) => x.key === lpCurrent)) lpCurrent = leadPages.length ? leadPages[0].key : '';
+      renderLeadTabs();
+      renderLeadEditor();
+    } catch (e) { /* tab simply stays empty */ }
+  }
+
   function showOnlyTabs(tabs) {
     document.querySelectorAll('.tab').forEach((t) => { if (!tabs.includes(t.dataset.tab)) t.style.display = 'none'; });
     document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
@@ -1552,6 +1679,7 @@
     loadUsers();
     loadPartners();
     loadOrders();
+    loadLeadPages();
   }
   init();
 })();
