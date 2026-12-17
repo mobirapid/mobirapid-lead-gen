@@ -724,6 +724,325 @@ app.get('/partner', (req, res) => {
   );
 });
 
+// ===========================================================================
+// LEAD-GEN PAGES — Sell your device · Corporate (B2B) · Retailers
+// One template + one endpoint. Every enquiry is saved as a lead tagged by its
+// page (filter by Requirement in the admin Leads tab) and emailed like any lead.
+// ===========================================================================
+const LEAD_PAGES = {
+  sell: {
+    path: '/sell-your-device',
+    tag: 'Sell device',
+    clientType: 'Individual',
+    nav: 'Sell your device',
+    title: 'Sell Your Old MacBook, Laptop or Phone',
+    desc: (brand) => `Sell your used MacBook, laptop, iPhone, iPad or tablet to ${brand}. Tell us about the device, get a quote from our team, and sell to a GST-registered company.`,
+    eyebrow: 'Sell your device',
+    heading: 'Sell your old MacBook, laptop or phone',
+    lead: (brand) => `Tell us what you have and its condition. Our team calls you with a quote — <strong>no obligation to sell.</strong> You deal directly with ${esc(brand)}, a GST-registered refurbishment company.`,
+    cta: 'Get my quote →',
+    whyTitle: 'Why sell to us',
+    why: [
+      ['Sell to a company, not a stranger', 'No listings, no haggling with unknown buyers, no meeting people you found online.'],
+      ['A quote from people who test devices daily', 'Refurbishing is our core business, so we price on what the device is actually worth.'],
+      ['We buy most Apple devices and laptops', 'MacBooks, iPhones, iPads, Windows laptops, Android phones and tablets — working or not.'],
+      ['No obligation', 'The quote is free. If the price does not work for you, you simply say no.'],
+    ],
+    stepsTitle: 'How it works',
+    steps: [
+      ['Tell us about your device', 'Fill in the short form: model, condition and your city.'],
+      ['Get a quote on a call', 'We call you, ask a few questions and may request photos, then share our price.'],
+      ['Inspection', 'We check the device against what was described and confirm the final price with you.'],
+      ['Handover and payment', 'You hand over the device and receive payment. Payment and pickup details are confirmed with your quote.'],
+    ],
+    faq: [
+      ['Which devices do you buy?', 'MacBooks, iPhones, iPads, Windows laptops, Android phones and tablets. If yours is not on the list, choose "Other" in the form and tell us the model.'],
+      ['Do you buy devices that are damaged or not working?', 'Yes, tell us honestly what is wrong. Condition changes the price, but damaged and non-working devices are still worth sending us the details.'],
+      ['Is the quote final?', 'The quote is based on what you tell us. The final price is confirmed after we inspect the device. If it matches your description, the quote holds.'],
+      ['What should I do before handing over my device?', 'Back up your data, sign out of iCloud / Find My (or your Google account), and remove any screen lock. Keep the charger and box if you have them.'],
+      ['Do I have to sell after getting a quote?', 'No. The quote is free and there is no obligation.'],
+    ],
+    formTitle: 'Get a quote for your device',
+    formSub: "Takes under a minute. We'll verify your number and call you with a quote.",
+    submit: 'Get my quote',
+    done: 'Quote request received ✓',
+    success: 'Thanks! We have your device details. Our team will call you shortly with a quote.',
+    consentFor: 'this sell / buyback request',
+    note: 'The final price is confirmed after we inspect the device.',
+    fields: [
+      { id: 'device_type', label: 'Device type', type: 'select', required: true, half: true, options: ['MacBook', 'iPhone', 'iPad', 'Windows laptop', 'Android phone', 'Tablet', 'Other'] },
+      { id: 'model', label: 'Brand & model', type: 'text', required: true, half: true, col: 'interested_model', placeholder: 'e.g. MacBook Air M1 2020, 8GB / 256GB' },
+      { id: 'condition', label: 'Condition', type: 'select', required: true, half: true, options: ['Like new', 'Good — light signs of use', 'Fair — visible wear', 'Screen or body damage', 'Not working'] },
+      { id: 'city', label: 'City', type: 'text', required: true, half: true, placeholder: 'e.g. Jaipur' },
+      { id: 'expected_price', label: 'Expected price', type: 'text', optional: true, col: 'budget', placeholder: 'e.g. ₹45,000' },
+    ],
+    messageLabel: 'Anything else we should know?',
+    messagePh: 'Purchase year, battery health, repairs done, box and charger available…',
+  },
+  corporate: {
+    path: '/corporate',
+    tag: 'Corporate / B2B',
+    clientType: 'Company',
+    nav: 'Corporate',
+    title: 'Refurbished Laptops, Buyback & Data Erasure for Companies',
+    desc: (brand) => `${brand} for business: bulk refurbished MacBooks and laptops with GST invoices, buyback of old company devices, and data erasure. Request a quote.`,
+    eyebrow: 'For companies',
+    heading: 'Laptops in bulk, buyback and data erasure for your company',
+    lead: (brand) => `Equip your team with quality-checked refurbished MacBooks and laptops, and retire old devices responsibly. <strong>One GST-registered partner for procurement, buyback and data erasure.</strong>`,
+    cta: 'Request a quote →',
+    whyTitle: 'What we do for companies',
+    why: [
+      ['Bulk refurbished MacBooks and laptops', 'Quality-checked devices for new joiners, interns, project teams and branch offices, at a lower cost than new.'],
+      ['Procurement to your spec', 'Tell us the model, configuration and quantity you need and we source it for you.'],
+      ['Buyback of old company devices', 'Sell your retired laptops, phones and tablets in one lot instead of letting them sit in a storeroom.'],
+      ['Data erasure', 'Devices are wiped before they are reused or resold, so company data does not leave with the hardware.'],
+      ['GST invoice with serial numbers', 'Every device is invoiced to your GSTIN with its serial number, ready for your asset register.'],
+      ['One point of contact', 'A named person on our team handles your requirement from quote to delivery.'],
+    ],
+    stepsTitle: 'How it works',
+    steps: [
+      ['Share your requirement', 'Tell us what you need — purchase, buyback, data erasure — and roughly how many devices.'],
+      ['We call and scope it', 'We confirm models, configurations, quantities, locations and timelines.'],
+      ['Written quote', 'You receive a written quotation with commercial terms.'],
+      ['Delivery or pickup', 'We deliver the devices, or collect the ones you are retiring, with GST documentation.'],
+    ],
+    faq: [
+      ['Is there a minimum order quantity?', 'No fixed minimum. Tell us how many devices you need and we will quote for that quantity.'],
+      ['Will we get a GST invoice?', 'Yes. Every device is invoiced to your GSTIN and the invoice shows each serial number.'],
+      ['Can you supply one specific model and configuration for the whole team?', 'Share the model, RAM, storage and quantity. We will confirm what we can supply and by when.'],
+      ['What happens to the data on devices we sell to you?', 'Devices are erased before they are refurbished or resold. If you need documentation of erasure for your records, mention it in the form and we will cover it in the quote.'],
+      ['Which cities do you serve?', 'We have offices in Jaipur and Bengaluru and work with companies across India. Tell us your locations in the form.'],
+    ],
+    formTitle: 'Request a quote for your company',
+    formSub: "Share your requirement. We'll verify your number and call you back.",
+    submit: 'Request a quote',
+    done: 'Request received ✓',
+    success: 'Thanks! We have your requirement. Our team will call you shortly to scope it and send a quote.',
+    consentFor: 'this business enquiry',
+    note: 'Quotes depend on models, quantity and availability.',
+    fields: [
+      { id: 'company_name', label: 'Company name', type: 'text', required: true, half: true, col: 'company_name', placeholder: 'e.g. Acme Technologies Pvt Ltd' },
+      { id: 'company_email', label: 'Work email', type: 'email', required: true, half: true, col: 'company_email', placeholder: 'you@company.com' },
+      { id: 'need', label: 'What do you need?', type: 'select', required: true, col: 'interested_model', options: ['Buy refurbished laptops / MacBooks in bulk', 'Procure a specific model or configuration', 'Sell old company devices (bulk buyback)', 'Data erasure for old devices', 'More than one of these'] },
+      { id: 'quantity', label: 'Approx. number of devices', type: 'select', required: true, half: true, col: 'budget', prefix: 'Qty: ', options: ['1–10', '11–50', '51–200', '200+'] },
+      { id: 'city', label: 'City', type: 'text', required: true, half: true, placeholder: 'e.g. Bengaluru' },
+      { id: 'gstin', label: 'GSTIN', type: 'text', optional: true, placeholder: '15-character GSTIN' },
+    ],
+    messageLabel: 'Tell us more',
+    messagePh: 'Models, configurations, timelines, delivery locations…',
+  },
+  retailers: {
+    path: '/retailers',
+    tag: 'Retailer / Wholesale',
+    clientType: 'Retailer',
+    nav: 'Retailers',
+    title: 'Wholesale Refurbished Laptops & MacBooks for Retailers',
+    desc: (brand) => `Stock quality-checked refurbished MacBooks, laptops and phones from ${brand}. Wholesale supply for mobile and computer shops, with GST invoices. Apply for the price list.`,
+    eyebrow: 'For retailers & resellers',
+    heading: 'Stock tested refurbished laptops and MacBooks in your shop',
+    lead: (brand) => `Run a mobile or computer shop? Buy quality-checked refurbished devices from ${esc(brand)} at trade prices. <strong>Start small — no large opening order needed.</strong>`,
+    cta: 'Get the price list →',
+    whyTitle: 'Why retailers buy from us',
+    why: [
+      ['Tested stock, fewer returns', 'Devices go through our quality check before dispatch, so you are not sorting good units from bad.'],
+      ['GST invoice on every device', 'Clean billing with serial numbers, so you can sell onward with confidence.'],
+      ['Start small', 'Order a few units first, see how they sell in your shop, then scale up.'],
+      ['Regular supply', 'MacBooks, Windows laptops, phones and tablets, so you are not dependent on one-off lots.'],
+      ['Direct from the refurbisher', 'You buy from the company that refurbishes the devices, not through layers of traders.'],
+      ['A person to call', 'Your orders, replacements and questions go to one contact on our team.'],
+    ],
+    stepsTitle: 'How it works',
+    steps: [
+      ['Apply', 'Tell us about your shop, your city and what you want to stock.'],
+      ['We call you', 'We understand your customers and price points, and share current stock and trade prices.'],
+      ['Place your first order', 'Pick the units you want. We confirm payment and dispatch terms with you.'],
+      ['Reorder as you sell', 'Get updates on fresh stock and reorder whenever you need.'],
+    ],
+    faq: [
+      ['Do I need a GST number?', 'It helps, because we bill with GST, but tell us your situation in the form — we will explain how billing works for your shop.'],
+      ['Is there a minimum order?', 'No large opening order is required. Most shops start with a few units and grow from there.'],
+      ['What can I stock?', 'Refurbished MacBooks, Windows laptops, iPhones and other phones, and tablets. Availability changes with stock, so we share the current list on the call.'],
+      ['Is there a warranty on the devices?', 'Warranty and replacement terms for trade orders are shared with the price list, before you place an order.'],
+      ['Do you deliver to my city?', 'We supply retailers across India from our Jaipur and Bengaluru offices. Dispatch details are confirmed with your order.'],
+    ],
+    formTitle: 'Apply for trade pricing',
+    formSub: "Takes under a minute. We'll verify your number and call you with the current price list.",
+    submit: 'Get the price list',
+    done: 'Application received ✓',
+    success: 'Thanks! We have your details. Our team will call you shortly with current stock and trade prices.',
+    consentFor: 'this retailer enquiry',
+    note: 'Trade prices and stock change often; we share the current list on the call.',
+    fields: [
+      { id: 'shop_name', label: 'Shop / business name', type: 'text', required: true, half: true, col: 'company_name', placeholder: 'e.g. Sharma Mobiles' },
+      { id: 'city', label: 'City', type: 'text', required: true, half: true, placeholder: 'e.g. Indore' },
+      { id: 'stock', label: 'What do you want to stock?', type: 'select', required: true, half: true, col: 'interested_model', options: ['MacBooks', 'Windows laptops', 'iPhones & phones', 'Tablets', 'A mix of these'] },
+      { id: 'volume', label: 'Units you expect to buy per month', type: 'select', required: true, half: true, col: 'budget', prefix: 'Units / month: ', options: ['1–5', '6–20', '21–50', '50+'] },
+      { id: 'gstin', label: 'GSTIN', type: 'text', optional: true, placeholder: 'If you have one' },
+    ],
+    messageLabel: 'Anything about your shop?',
+    messagePh: 'What you sell today, your customers, price range that moves fastest…',
+  },
+};
+const LEAD_PAGE_KEYS = Object.keys(LEAD_PAGES);
+
+function leadFieldHtml(f) {
+  const id = 'lf-' + f.id;
+  const mark = f.required ? ' <span class="req">*</span>' : ' <span class="optional">(optional)</span>';
+  const attrs = `id="${id}" data-f="${f.id}" data-label="${esc(f.label)}"${f.required ? ' required' : ''}`;
+  let control;
+  if (f.type === 'select') {
+    control = `<select ${attrs}><option value="">Select…</option>${f.options.map((o) => `<option>${esc(o)}</option>`).join('')}</select>`;
+  } else {
+    control = `<input type="${f.type === 'email' ? 'email' : 'text'}" ${attrs} placeholder="${esc(f.placeholder || '')}" maxlength="200" />`;
+  }
+  return `<div class="field${f.half ? ' lp-half' : ''}"><label for="${id}">${esc(f.label)}${mark}</label>${control}</div>`;
+}
+
+for (const key of LEAD_PAGE_KEYS) {
+  const P = LEAD_PAGES[key];
+  app.get(P.path, (req, res) => {
+    const base = baseUrl(req);
+    const brand = getSetting('brand_name', 'Mobirapid');
+    const url = base + P.path;
+    // Headline copy can be overridden from settings (lp_<page>_heading etc.) without a deploy.
+    const s = (name, def) => getSetting(`lp_${key}_${name}`, def);
+    const ld = [
+      { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: base + '/' },
+        { '@type': 'ListItem', position: 2, name: P.nav, item: url }] },
+      { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: P.faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
+    ];
+    const ldTag = ld.map((o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`).join('');
+    const others = LEAD_PAGE_KEYS.filter((k) => k !== key);
+    res.send(
+      pageHead(req, `${P.title} — ${brand}`, P.desc(brand), url, ldTag) +
+      siteHeaderHtml() +
+      `<main class="partner lead-page lead-page-${key}">
+      <section class="pt-hero">
+        <div class="container pt-hero-in">
+          <p class="pt-eyebrow">${esc(s('eyebrow', P.eyebrow))}</p>
+          <h1>${esc(s('heading', P.heading))}</h1>
+          <p class="pt-lead">${s('subheading', P.lead(brand))}</p>
+          <a class="pt-cta" href="#enquire">${esc(s('cta_text', P.cta))}</a>
+        </div>
+      </section>
+
+      <div class="container page-body">
+        <section class="pt-sec">
+          <h2>${esc(P.whyTitle)}</h2>
+          <div class="lp-cards">${P.why.map(([t, d]) => `<div class="lp-card"><b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('')}</div>
+        </section>
+
+        <section class="pt-sec">
+          <h2>${esc(P.stepsTitle)}</h2>
+          <ol class="pt-steps">${P.steps.map(([t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ol>
+        </section>
+
+        <section class="pt-sec" id="enquire">
+          <div class="pt-form-card">
+            <h2>${esc(s('form_title', P.formTitle))}</h2>
+            <p class="form-sub">${esc(s('form_sub', P.formSub))}</p>
+            <form id="leadPageForm" data-page="${key}" data-submit="${esc(P.submit)}" data-done="${esc(P.done)}" novalidate>
+              <div class="field">
+                <label for="lf-name">Full name <span class="req">*</span></label>
+                <input type="text" id="lf-name" placeholder="e.g. Sachin Sharma" maxlength="120" required />
+              </div>
+              <div class="field">
+                <label for="lf-phone">Phone number <span class="req">*</span></label>
+                <div class="phone-row">
+                  <input type="tel" id="lf-phone" placeholder="+91 98765 43210" required />
+                  <button type="button" id="lf-sendOtp" class="otp-btn">Send code</button>
+                </div>
+                <small class="hint">Include your country code. We'll text you a verification code.</small>
+              </div>
+              <div class="field otp-field" id="lf-otpField" hidden>
+                <label for="lf-otp">Enter the 6-digit code <span class="req">*</span></label>
+                <div class="phone-row">
+                  <input type="text" id="lf-otp" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="one-time-code" />
+                  <button type="button" id="lf-verifyOtp" class="otp-btn">Verify</button>
+                </div>
+                <small class="hint" id="lf-otpHint"></small>
+              </div>
+              <div class="lp-grid">${P.fields.map(leadFieldHtml).join('')}</div>
+              <div class="field">
+                <label for="lf-message">${esc(P.messageLabel)} <span class="optional">(optional)</span></label>
+                <textarea id="lf-message" rows="3" maxlength="1500" placeholder="${esc(P.messagePh)}"></textarea>
+              </div>
+              <label class="consent-row">
+                <input type="checkbox" id="lf-consent" required />
+                <span>I consent to ${esc(brand)} collecting and using these details to contact me about ${esc(P.consentFor)}, as described in the <a href="/p/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>. I can withdraw this consent at any time.</span>
+              </label>
+              <button type="submit" id="lf-submit" class="submit-btn" disabled>${esc(P.submit)}</button>
+              <p class="form-status" id="lf-status" role="status"></p>
+              <p class="privacy">${esc(s('form_note', P.note))}</p>
+            </form>
+          </div>
+        </section>
+
+        <section class="pt-sec">
+          <h2>Frequently asked questions</h2>
+          <div class="faq-list lp-faq">${P.faq.map(([q, a]) => `<details class="faq-item"><summary>${esc(q)}<span class="faq-plus">+</span></summary><div class="faq-answer">${esc(a)}</div></details>`).join('')}</div>
+        </section>
+
+        <p class="lp-also">Looking for something else? ${others.map((k) => `<a href="${LEAD_PAGES[k].path}">${esc(LEAD_PAGES[k].nav)}</a>`).join(' · ')} · <a href="/book">Buy a refurbished MacBook</a></p>
+      </div>
+    </main>
+    <script src="${ver('/leadform.js')}"></script>` +
+      pageTail()
+    );
+  });
+}
+
+// Short, memorable aliases → canonical URLs.
+app.get(['/sell', '/buyback'], (req, res) => res.redirect(301, LEAD_PAGES.sell.path));
+app.get(['/b2b', '/business'], (req, res) => res.redirect(301, LEAD_PAGES.corporate.path));
+app.get(['/retailer', '/wholesale'], (req, res) => res.redirect(301, LEAD_PAGES.retailers.path));
+
+// Enquiry from any lead-gen page. Stored in the leads table (requirement = the
+// page's tag) so it shows up in the admin Leads inbox, CSV export and lead emails.
+app.post('/api/enquiry', submitLimiter, async (req, res) => {
+  const b = req.body || {};
+  const P = LEAD_PAGES[String(b.page || '')];
+  if (!P) return res.status(400).json({ ok: false, error: 'Unknown form.' });
+  const name = String(b.name || '').trim().slice(0, 120);
+  const phone = normalizePhone(b.phone);
+  if (!name) return res.status(400).json({ ok: false, error: 'Name is required.' });
+  if (!phone) return res.status(400).json({ ok: false, error: 'A valid phone number is required.' });
+
+  const input = (b.fields && typeof b.fields === 'object') ? b.fields : {};
+  const cols = { company_name: '', company_email: '', interested_model: '', budget: '' };
+  const details = [];
+  for (const f of P.fields) {
+    let v = String(input[f.id] ?? '').trim().slice(0, 200);
+    if (f.type === 'select' && v && !f.options.includes(v)) v = '';
+    if (f.required && !v) return res.status(400).json({ ok: false, error: `${f.label} is required.` });
+    if (f.type === 'email' && v && !isEmail(v)) return res.status(400).json({ ok: false, error: 'A valid email address is required.' });
+    if (!v) continue;
+    if (f.col) cols[f.col] = (f.prefix || '') + v;
+    else details.push(`${f.label}: ${v}`);
+  }
+  // DPDP Act, 2023: processing requires explicit, recorded consent.
+  const consented = b.consent === true || b.consent === 'true' || b.consent === '1' || b.consent === 'on';
+  if (!consented) return res.status(400).json({ ok: false, error: 'Please tick the consent box so we can process your enquiry.' });
+  const otp = db.prepare('SELECT verified FROM otps WHERE phone = ?').get(phone);
+  if (!otp || otp.verified !== 1) return res.status(400).json({ ok: false, error: 'Please verify your phone number first.' });
+
+  const note = String(b.message || '').trim().slice(0, 1500);
+  const message = [details.join('\n'), note].filter(Boolean).join('\n\n');
+  const info = db.prepare(
+    `INSERT INTO leads (name, phone, phone_verified, client_type, company_name, company_email, requirement, budget, best_time, call_type, interested_model, message, consent)
+     VALUES (?, ?, 1, ?, ?, ?, ?, ?, '', '', ?, ?, ?)`
+  ).run(name, phone, P.clientType, cols.company_name, cols.company_email, P.tag, cols.budget, cols.interested_model, message, 'v1 · ' + new Date().toISOString());
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(Number(info.lastInsertRowid));
+  db.prepare('DELETE FROM otps WHERE phone = ?').run(phone);
+  try { await sendLeadEmail(lead); } catch (e) { console.error('Enquiry email failed (lead still saved):', e.message); }
+  sendMetaCapiLead(lead, req, {
+    eventId: String(b.event_id || ''), fbp: String(b.fbp || ''), fbc: String(b.fbc || ''),
+    sourceUrl: req.headers.referer || '',
+  });
+  res.json({ ok: true, message: P.success });
+});
+
 // ---- Shop pages (rendered shells; shop.js populates them) ----
 function shopShell(req, title, bodyHtml) {
   const brand = getSetting('brand_name', 'Mobirapid');
@@ -828,6 +1147,7 @@ app.get('/sitemap.xml', (req, res) => {
     { loc: '/', lastmod: today, priority: '1.0' },
     { loc: '/book', lastmod: today, priority: '0.9' },
     { loc: '/partner', lastmod: today, priority: '0.7' },
+    ...LEAD_PAGE_KEYS.map((k) => ({ loc: LEAD_PAGES[k].path, lastmod: today, priority: '0.8' })),
     { loc: '/compare', lastmod: today, priority: '0.7' },
     { loc: '/condition', lastmod: today, priority: '0.5' },
     { loc: '/blog', lastmod: today, priority: '0.8' },
@@ -859,7 +1179,10 @@ function siteHeaderHtml() {
       <div class="nav-menu">${cats.map((c) => `<a href="/c/${esc(c.slug)}">${esc(String(c.name).replace(/^Refurbished\s+/i, ''))}</a>`).join('')}<a class="nav-menu-all" href="/#modelsSection">All products</a></div>
     </div>` : '';
     return shop;
-  })()}<a href="/compare">Compare</a><a href="/condition">Condition</a><a href="/blog">Blog</a><a class="nav-partner" href="/partner">Partner with us</a></nav>
+  })()}<a href="/compare">Compare</a><a href="/condition">Condition</a><a href="/blog">Blog</a><a href="${LEAD_PAGES.sell.path}">Sell</a><div class="nav-drop">
+      <button type="button" class="nav-drop-btn" aria-expanded="false" aria-haspopup="true">Business <span class="nav-caret">&#9662;</span></button>
+      <div class="nav-menu"><a href="${LEAD_PAGES.corporate.path}">For companies</a><a href="${LEAD_PAGES.retailers.path}">For retailers</a></div>
+    </div><a class="nav-partner" href="/partner">Partner with us</a></nav>
   <button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
   ${shopHeaderHtml()}
   <span class="header-ctas"><a class="header-cta header-cta-ghost" href="/partner">Partner with us</a><a class="header-cta" href="/book">${esc(getSetting('header_cta_text', 'Book Consultation'))}</a></span>
@@ -878,7 +1201,7 @@ function shopHeaderHtml() {
 function siteFooterHtml() {
   const legal = esc(getSetting('legal_name', '') || getSetting('brand_name', 'Mobirapid'));
   const pages = db.prepare("SELECT slug, title FROM content_pages WHERE slug != 'partner' ORDER BY sort_order ASC").all();
-  const links = ['<a href="/blog">Blog</a>', '<a href="/condition">Condition grades</a>', '<a href="/partner">Partner with us</a>', ...Object.keys(CITY_PAGES).map((k) => `<a href="${cityPath(k)}">Refurbished MacBooks in ${CITY_PAGES[k].city}</a>`)].concat(pages.map((p) => `<a href="/p/${esc(p.slug)}">${esc(p.title)}</a>`)).join(' · ');
+  const links = ['<a href="/blog">Blog</a>', '<a href="/condition">Condition grades</a>', '<a href="/partner">Partner with us</a>', ...LEAD_PAGE_KEYS.map((k) => `<a href="${LEAD_PAGES[k].path}">${esc(LEAD_PAGES[k].nav)}</a>`), ...Object.keys(CITY_PAGES).map((k) => `<a href="${cityPath(k)}">Refurbished MacBooks in ${CITY_PAGES[k].city}</a>`)].concat(pages.map((p) => `<a href="/p/${esc(p.slug)}">${esc(p.title)}</a>`)).join(' · ');
   let trust = '';
   try {
     const logos = (JSON.parse(getSetting('trust_logos', '[]')) || []).filter((l) => l && ((l.label || '').trim() || l.image));
